@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uni-audio"
+version = "1.0.0"
+description = "Lightweight two-process audio player with a Vulkan QML UI"
+requires-python = ">=3.10"
+dependencies = [
+    "av==17.1.0",
+    "mutagen==1.48.1",
+    "numpy==2.2.6",
+    "pedalboard==0.9.26",
+    "Pillow==12.3.0",
+    "pynng==0.9.0",
+    "PySide6==6.12.0",
+    "sounddevice==0.5.6",
+    "winrt-Windows.Media[all]==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Media.Playback[all]==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams[all]==3.2.1; sys_platform == 'win32'",
+    "winrt-Windows.Foundation[all]==3.2.1; sys_platform == 'win32'",
+]
+
+[project.scripts]
+uni-audio-backend = "uni_audio.backend.app:main"
+uni-audio-ui = "uni_audio.ui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["uni_audio*", "scripts*"]
+
+[tool.setuptools.package-data]
+"uni_audio.ui" = ["qml/*.qml", "qml/qmldir"]

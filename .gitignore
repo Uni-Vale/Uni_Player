@@ -1,0 +1,6 @@
+# Игнорировать логи и кэш Python
+*.log
+logs/
+__pycache__/
+venv/
+.venv/
