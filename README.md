@@ -28,7 +28,7 @@
 - Поддержка распространённых аудиоформатов и контейнеров: MP3, FLAC, WAV, OGG/Opus, AAC/M4A, AIFF, ALAC, WMA, APE и других. Также принимаются контейнеры вроде MP4, MKV, MOV, WebM, AVI и MPEG — воспроизводится первая аудиодорожка.
 - Очередь воспроизведения, добавление файлов и папок, сканирование музыкальных каталогов и отслеживание изменений в них.
 - Управление воспроизведением: пауза, продолжение, остановка, переход между треками и перемотка.
-- Регулировка громкости и скорости воспроизведения (в пределах 0.25×–4.0×).
+- Регулировка громкости и скорости воспроизведения (в пределах 0.5×–2.0×).
 - Режимы повтора и перемешивания очереди.
 - DSP-эффекты в реальном времени: **Reverb** и **Echo**, с настройкой параметров.
 - Плавное затухание при паузе и возобновлении, а также ограничитель пикового уровня (limiter).
@@ -142,7 +142,7 @@ python ui.py
 
 ### Разработка и перенос на C++
 
-Проект был **«навайбкоден»**: при разработке активно использовались AI-инструменты. При этом это не означает, что код просто был сгенерирован и оставлен без проверки: приложение запускалось, тестировалось, поведение и возникавшие проблемы проверялись и исправлялись. Разработку, интеграцию и тестирование вёл **один человек — автор проекта**.
+Проект был **«навайбкоден»**: при разработке активно использовались AI-инструменты. При этом это не означает, что код просто был сгенерирован и оставлен без проверки: приложение запускалось, тестировалось, поведение и возникавшие проблемы проверялись и исправлялись. Разработку, интеграцию и тестирование вёл **один человек — автор проекта Uni Vale**.
 
 Также рассматривается перенос UNI Audio на C++. В репозитории для этого оставлена отдельная папка `cpp version/`, но на данный момент она фактически пустая и содержит только поясняющую заметку. Перенос не обещан к определённому сроку: он связан с рядом технических и архитектурных трудностей, поэтому может занять значительное время или вообще не состояться. Текущая рабочая версия проекта — Python.
 
@@ -173,7 +173,7 @@ The project focuses on a lightweight interface, configurable playback and flexib
 - Supports common audio formats and containers, including MP3, FLAC, WAV, OGG/Opus, AAC/M4A, AIFF, ALAC, WMA, APE and others. Video containers such as MP4, MKV, MOV, WebM, AVI and MPEG are also accepted; only the first audio stream is played.
 - Playback queue, file and folder import, music-folder scanning and folder change monitoring.
 - Playback controls: play, pause, stop, next/previous track and seeking.
-- Volume and playback-speed controls (0.25×–4.0×).
+- Volume and playback-speed controls (0.5×–2.0×).
 - Repeat modes and queue shuffle.
 - Real-time DSP effects: configurable **Reverb** and **Echo**.
 - Smooth pause/resume fades and a peak limiter.
@@ -287,7 +287,7 @@ Overriding the backend may affect transparency, stability and performance. It is
 
 ### Development approach and possible C++ port
 
-The project was **"vibe-coded"**, with AI tools used extensively during development. However, the code was not simply generated and left unchecked: the application was run and tested, its behaviour was reviewed, and issues found during development were investigated and fixed. Development, integration and testing were handled by **one person — the project author**.
+The project was **"vibe-coded"**, with AI tools used extensively during development. However, the code was not simply generated and left unchecked: the application was run and tested, its behaviour was reviewed, and issues found during development were investigated and fixed. Development, integration and testing were handled by **one person — the project author Uni Vale**.
 
 A C++ port is also being considered. A separate `cpp version/` directory has been reserved for it, but it is currently almost empty and contains only a short note. There is no promised release schedule: the migration involves technical and architectural challenges, may take a considerable amount of time, or may not happen at all. The current working implementation is written in Python.
 
