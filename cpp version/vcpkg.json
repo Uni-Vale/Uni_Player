@@ -1,0 +1,9 @@
+{
+  "name": "uni-audio",
+  "version-string": "1.0.0",
+  "dependencies": [
+    { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "avformat", "swresample", "mp3lame"] },
+    "portaudio",
+    "taglib"
+  ]
+}

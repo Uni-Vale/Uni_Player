@@ -1,0 +1,7 @@
+file(GLOB COMMON_SRC CONFIGURE_DEPENDS *.cpp *.h)
+add_library(uni_common STATIC ${COMMON_SRC})
+target_include_directories(uni_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_link_libraries(uni_common PUBLIC Qt6::Core Qt6::Gui Qt6::Network)
+if(WIN32)
+  target_link_libraries(uni_common PUBLIC advapi32 shell32 ole32 user32)
+endif()

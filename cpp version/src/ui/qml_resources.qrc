@@ -1,0 +1,21 @@
+<RCC><qresource prefix="/qml">
+    <file alias="AboutDialog.qml">../../qml/AboutDialog.qml</file>
+    <file alias="AerogelBackdrop.qml">../../qml/AerogelBackdrop.qml</file>
+    <file alias="BrowserDialog.qml">../../qml/BrowserDialog.qml</file>
+    <file alias="CropDialog.qml">../../qml/CropDialog.qml</file>
+    <file alias="HintPlate.qml">../../qml/HintPlate.qml</file>
+    <file alias="IconGlyph.qml">../../qml/IconGlyph.qml</file>
+    <file alias="Main.qml">../../qml/Main.qml</file>
+    <file alias="MarqueeText.qml">../../qml/MarqueeText.qml</file>
+    <file alias="MiniButton.qml">../../qml/MiniButton.qml</file>
+    <file alias="ParamSlider.qml">../../qml/ParamSlider.qml</file>
+    <file alias="PillSwitch.qml">../../qml/PillSwitch.qml</file>
+    <file alias="PlaylistPanel.qml">../../qml/PlaylistPanel.qml</file>
+    <file alias="PropsDialog.qml">../../qml/PropsDialog.qml</file>
+    <file alias="SeekSlider.qml">../../qml/SeekSlider.qml</file>
+    <file alias="SettingsPanel.qml">../../qml/SettingsPanel.qml</file>
+    <file alias="Theme.qml">../../qml/Theme.qml</file>
+    <file alias="Tr.qml">../../qml/Tr.qml</file>
+    <file alias="TransportButton.qml">../../qml/TransportButton.qml</file>
+    <file alias="qmldir">../../qml/qmldir</file>
+</qresource></RCC>
