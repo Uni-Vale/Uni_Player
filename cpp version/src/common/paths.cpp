@@ -44,20 +44,6 @@ void warnFallback(const QString& original, const QString& used) {
     if (security::isLowIntegrity()) qWarning().noquote() << QString::fromUtf8(security::kLowIntegrityHelp);
 }
 
-void warnUnwritable(const QString& purpose, const QStringList& tried, const QString& used) {
-    static QMutex mutex;
-    static QSet<QString> warned;
-    const QString key = purpose + QStringLiteral("|") + used;
-    {
-        QMutexLocker lock(&mutex);
-        if (warned.contains(key)) return;
-        warned.insert(key);
-    }
-    qWarning().noquote() << QStringLiteral("No writable %1 directory (tried %2); using %3 anyway")
-                                .arg(purpose, tried.join(QStringLiteral(", ")), used);
-    if (security::isLowIntegrity()) qWarning().noquote() << QString::fromUtf8(security::kLowIntegrityHelp);
-}
-
 QString ensure(const QString& path, const QString& purpose) {
     if (writable(path)) return QDir::cleanPath(path);
     const QStringList candidates = {
@@ -67,18 +53,10 @@ QString ensure(const QString& path, const QString& purpose) {
     for (const QString& c : candidates) {
         if (writable(c)) {
             warnFallback(path, c);
-            return QDir::cleanPath(c);
+            return c;
         }
     }
-    // Nothing is writable (typical for a process confined by a sandbox, or when the directory was
-    // created by an elevated run of the program).  Returning the bare path used to make QLockFile
-    // fail with an obscure "unexpected locking error"; at least create it and say what happened.
-    const QString last = QDir::cleanPath(candidates.last());
-    QDir().mkpath(last);
-    QStringList tried{path};
-    tried += candidates;
-    warnUnwritable(purpose, tried, last);
-    return last;
+    return candidates.last();
 }
 
 #ifndef _WIN32

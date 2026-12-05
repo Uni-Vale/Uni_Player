@@ -16,7 +16,12 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QDebug>
+#include <dlfcn.h>
+
+#include <atomic>
 #include <functional>
+#include <thread>
+#include <vector>
 
 namespace uni {
 namespace {
@@ -26,6 +31,7 @@ constexpr auto kPath = "/org/mpris/MediaPlayer2";
 constexpr auto kRootIface = "org.mpris.MediaPlayer2";
 constexpr auto kPlayerIface = "org.mpris.MediaPlayer2.Player";
 constexpr int kSourceMpris = 3;
+constexpr int kSourceX11 = 4;
 
 // Shared mutable state read by the adaptors' properties.
 struct MprisState {
@@ -153,7 +159,123 @@ private:
 
 }  // namespace
 
+
+// ---------------------------------------------------------------------------------------------------
+// X11 XGrabKey fallback (port of _X11MediaKeyThread): used only when MPRIS cannot be registered.
+// libX11 is loaded with dlopen and the few needed structures are declared here, so neither the X11
+// headers nor a link dependency are required.
+struct XKeyEv {
+    int type; unsigned long serial; int send_event; void* display; unsigned long window, root, subwindow, time;
+    int x, y, x_root, y_root; unsigned state; unsigned keycode; int same_screen;
+};
+union XEv { int type; XKeyEv key; long pad[24]; };
+
+extern "C" int uniX11IgnoreError(void*, void*) { return 0; }   // never let Xlib's default handler exit() us
+
+class X11KeyThread {
+public:
+    X11KeyThread(std::shared_ptr<detail::ActionSink> sink, MediaKeys* owner) : m_sink(std::move(sink)), m_owner(owner) {}
+    ~X11KeyThread() { stop(); }
+    bool start() {
+        void* lib = dlopen("libX11.so.6", RTLD_NOW);
+        if (!lib) { qInfo() << "libX11 not available; X11 media-key fallback disabled"; return false; }
+        m_lib = lib;
+        m_thread = std::thread([this] { run(); });
+        // wait for the grab result
+        for (int i = 0; i < 100 && !m_ready.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        return m_active.load();
+    }
+    void stop() {
+        m_stop = true;
+        if (m_thread.joinable()) m_thread.join();
+        if (m_lib) { dlclose(m_lib); m_lib = nullptr; }
+        m_active = false;
+    }
+private:
+    struct Key { unsigned long sym; const char* action; };
+    void run() {
+        using OpenFn = void* (*)(const char*);
+        using RootFn = unsigned long (*)(void*);
+        using KeycodeFn = unsigned char (*)(void*, unsigned long);
+        using GrabFn = int (*)(void*, int, unsigned, unsigned long, int, int, int);
+        using UngrabFn = int (*)(void*, int, unsigned, unsigned long);
+        using SelectFn = int (*)(void*, unsigned long, long);
+        using PendingFn = int (*)(void*);
+        using NextFn = int (*)(void*, XEv*);
+        using VoidFn = int (*)(void*);
+        using ErrFn = void* (*)(int (*)(void*, void*));
+        using SyncFn = int (*)(void*, int);
+        auto sym = [this](const char* n) { return dlsym(m_lib, n); };
+        auto xOpen = reinterpret_cast<OpenFn>(sym("XOpenDisplay"));
+        auto xRoot = reinterpret_cast<RootFn>(sym("XDefaultRootWindow"));
+        auto xKeycode = reinterpret_cast<KeycodeFn>(sym("XKeysymToKeycode"));
+        auto xGrab = reinterpret_cast<GrabFn>(sym("XGrabKey"));
+        auto xUngrab = reinterpret_cast<UngrabFn>(sym("XUngrabKey"));
+        auto xSelect = reinterpret_cast<SelectFn>(sym("XSelectInput"));
+        auto xPending = reinterpret_cast<PendingFn>(sym("XPending"));
+        auto xNext = reinterpret_cast<NextFn>(sym("XNextEvent"));
+        auto xFlush = reinterpret_cast<VoidFn>(sym("XFlush"));
+        auto xSync = reinterpret_cast<SyncFn>(sym("XSync"));
+        auto xClose = reinterpret_cast<VoidFn>(sym("XCloseDisplay"));
+        auto xErr = reinterpret_cast<ErrFn>(sym("XSetErrorHandler"));
+        if (!xOpen || !xRoot || !xKeycode || !xGrab || !xUngrab || !xSelect || !xPending || !xNext || !xFlush || !xClose) {
+            m_ready = true; return;
+        }
+        if (xErr) xErr(&uniX11IgnoreError);
+        void* display = xOpen(nullptr);
+        if (!display) {
+            qInfo() << "X11 display unavailable; X11 media-key fallback disabled";
+            m_ready = true; return;
+        }
+        const unsigned long root = xRoot(display);
+        xSelect(display, root, 1);   // KeyPressMask
+        static const Key keys[] = {
+            {0x1008FF14, "toggle"},    // XF86AudioPlay
+            {0x1008FF31, "pause"},     // XF86AudioPause
+            {0x1008FF15, "stop"},      // XF86AudioStop
+            {0x1008FF16, "previous"},  // XF86AudioPrev
+            {0x1008FF17, "next"},      // XF86AudioNext
+        };
+        std::vector<std::pair<int, const char*>> grabbed;
+        for (const Key& k : keys) {
+            const int code = xKeycode(display, k.sym);
+            if (!code) continue;
+            xGrab(display, code, 0x8000 /*AnyModifier: Num/Caps Lock do not block*/, root, 1, 1, 1);
+            grabbed.emplace_back(code, k.action);
+        }
+        xFlush(display);
+        if (xSync) xSync(display, 0);
+        qInfo() << "X11 media-key listener active (" << int(grabbed.size()) << "keys )";
+        m_active = !grabbed.empty();
+        m_ready = true;
+
+        XEv ev;
+        while (!m_stop.load()) {
+            while (xPending(display)) {
+                xNext(display, &ev);
+                if (ev.type != 2) continue;   // KeyPress
+                for (const auto& g : grabbed) {
+                    if (static_cast<int>(ev.key.keycode) != g.first) continue;
+                    const QString act = QString::fromLatin1(g.second);
+                    m_sink->post(act, kSourceX11, [this](const QString& a) { emit m_owner->action(a); });
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        for (const auto& g : grabbed) xUngrab(display, g.first, 0x8000, root);
+        xClose(display);
+    }
+
+    std::shared_ptr<detail::ActionSink> m_sink;
+    MediaKeys* m_owner;
+    void* m_lib = nullptr;
+    std::thread m_thread;
+    std::atomic<bool> m_stop{false}, m_ready{false}, m_active{false};
+};
+
 struct MediaKeys::Impl {
+    std::unique_ptr<X11KeyThread> x11;
     std::shared_ptr<detail::ActionSink> sink;
     MprisState st;
     std::unique_ptr<MprisHost> host;
@@ -170,6 +292,20 @@ MediaKeys::MediaKeys(QObject* parent) : QObject(parent), d(new Impl) {
 MediaKeys::~MediaKeys() { stop(); if (d && d->sink) d->sink->detach(); }
 
 bool MediaKeys::start() {
+    if (d->registered || d->x11) return true;
+    if (startMpris()) return true;
+    // MPRIS unavailable (no session bus / name taken): X11 XGrabKey fallback, like the Python version.
+    try {
+        d->sink->attach(this);
+        auto t = std::make_unique<X11KeyThread>(d->sink, this);
+        if (t->start()) { d->x11 = std::move(t); qInfo() << "Headset media keys enabled (X11 fallback)"; return true; }
+    } catch (const std::exception& e) {
+        qWarning() << "X11 media-key fallback failed:" << e.what();
+    }
+    return false;
+}
+
+bool MediaKeys::startMpris() {
     if (d->registered) return true;
     try {
         QDBusConnection bus = QDBusConnection::sessionBus();
@@ -204,7 +340,9 @@ bool MediaKeys::start() {
 }
 
 void MediaKeys::stop() {
-    if (!d || !d->registered) return;
+    if (!d) return;
+    d->x11.reset();
+    if (!d->registered) return;
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.unregisterObject(QString::fromLatin1(kPath));
     bus.unregisterService(QString::fromLatin1(kService));
@@ -238,6 +376,8 @@ void MediaKeys::setMetadata(const QString& title, const QString& artist, const Q
     d->st.artUrl = url;
     if (d->player) d->player->notify({QStringLiteral("Metadata")});
 }
+
+void MediaKeys::setCoverStyle(bool, int) {}
 
 void MediaKeys::setStatus(const QString& status) {
     const QString s = status == QLatin1String("playing") ? QStringLiteral("Playing")

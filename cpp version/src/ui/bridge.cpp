@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QJSValue>
 #include <QUrl>
 #include <QtDebug>
 #include <algorithm>
@@ -612,6 +613,31 @@ void UiBridge::playQueueIndex(int index) {
 
 void UiBridge::clearQueue() { send("clear_queue"); }
 
+namespace {
+// A dropped item may arrive as QUrl, QString, QJSValue or a one-element map depending on the Qt build/platform.
+QString dropItemToPath(const QVariant& raw) {
+    QVariant v = raw;
+    if (v.metaType().id() == qMetaTypeId<QJSValue>()) v = v.value<QJSValue>().toVariant();
+    QString text;
+    if (v.metaType().id() == QMetaType::QUrl) {
+        const QUrl u = v.toUrl();
+        return u.isLocalFile() ? u.toLocalFile() : u.toString();
+    }
+    if (v.metaType().id() == QMetaType::QVariantMap) {
+        const QVariantMap m = v.toMap();
+        for (const char* key : {"url", "path", "file"})
+            if (m.contains(QLatin1String(key))) return dropItemToPath(m.value(QLatin1String(key)));
+        return {};
+    }
+    text = v.toString();
+    if (text.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+        const QUrl u(text);
+        if (u.isLocalFile()) return u.toLocalFile();
+    }
+    return text;
+}
+}  // namespace
+
 void UiBridge::openPaths(const QVariantList& urls) {
     if (!m_connected) {
         setError(tr("Backend недоступен. Запустите backend и повторите."));
@@ -619,18 +645,9 @@ void UiBridge::openPaths(const QVariantList& urls) {
     }
     QStringList paths;
     for (const QVariant& raw : urls) {
-        if (raw.metaType().id() == QMetaType::QUrl) {
-            const QUrl u = raw.toUrl();
-            paths << (u.isLocalFile() ? u.toLocalFile() : u.toString());
-        } else {
-            const QString text = raw.toString();
-            if (text.startsWith(QLatin1String("file://"))) {
-                const QUrl u(text);
-                paths << (u.isLocalFile() ? u.toLocalFile() : text);
-            } else {
-                paths << text;
-            }
-        }
+        const QString p = dropItemToPath(raw);
+        qInfo().noquote() << QStringLiteral("openPaths item type=%1 -> '%2'").arg(QString::fromLatin1(raw.typeName()), p);
+        if (!p.isEmpty()) paths << p;
     }
     if (!paths.isEmpty()) {
         const QString first = paths.first();

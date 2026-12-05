@@ -142,6 +142,13 @@ function Find-Qt([string]$explicit) {
         return $explicit
     }
     $local = Join-Path $DepsDir "qt"
+    if (Test-Path $local) {
+        foreach ($ver in (Get-ChildItem $local -Directory -ErrorAction SilentlyContinue)) {
+            foreach ($abi in (Get-ChildItem $ver.FullName -Directory -ErrorAction SilentlyContinue)) {
+                if (Test-QtDir $abi.FullName) { return $abi.FullName }
+            }
+        }
+    }
     if (Test-QtDir $local) { return $local }
     $found = @()
     foreach ($base in @("C:\Qt", "D:\Qt", (Join-Path $env:USERPROFILE "Qt"))) {
@@ -215,7 +222,7 @@ function Invoke-CMake([string[]]$arguments) {
 # Qt download (online repository, same binaries as the Qt online installer)
 # ---------------------------------------------------------------------------------------------
 function Install-QtOnline([string]$version) {
-    $target = Join-Path $DepsDir "qt"
+    $target = Join-Path $DepsDir "qt\$version\msvc2022_64"
     if (Test-QtDir $target) { Info "Qt $version already present in $target"; return $target }
 
     $verDigits = ($version -split '\.') -join ''

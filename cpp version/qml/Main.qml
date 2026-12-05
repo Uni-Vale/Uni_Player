@@ -1893,7 +1893,11 @@ Window {
             onExited: dropOverlay.visible = false
             onDropped: function(drop) {
                 dropOverlay.visible = false;
-                if (drop.hasUrls) bridge.openPaths(drop.urls);
+                if (drop.hasUrls) {
+                    var dropped = [];
+                    for (var i = 0; i < drop.urls.length; ++i) dropped.push(drop.urls[i].toString());
+                    bridge.openPaths(dropped);
+                }
             }
         }
 

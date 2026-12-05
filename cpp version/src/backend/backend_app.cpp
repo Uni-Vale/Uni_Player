@@ -21,7 +21,10 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidgetAction>
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -230,10 +233,6 @@ public:
         cardAction->setDefaultWidget(m_card);
         m_menu->addAction(cardAction);
         m_menu->addSeparator();
-        m_play = m_menu->addAction(QString(), [this] { guarded([this] { m_ctl->toggle(); }); });
-        m_prev = m_menu->addAction(QString(), [this] { guarded([this] { m_ctl->previous(); }); });
-        m_next = m_menu->addAction(QString(), [this] { guarded([this] { m_ctl->next(false); }); });
-        m_menu->addSeparator();
         m_open = m_menu->addAction(QString(), [] { launchUi(); });
         m_menu->addSeparator();
         m_quit = m_menu->addAction(QString(), std::move(onQuit));
@@ -266,7 +265,6 @@ public:
         }
         if (sum.playing != m_wasPlaying) {
             m_wasPlaying = sum.playing;
-            m_play->setText(sum.playing ? tr("❚❚ Пауза") : tr("▶ Воспроизвести"));
         }
         m_card->setPlaying(sum.playing);
         m_card->setCover(card.value("cover").toString());
@@ -281,9 +279,6 @@ private:
         try { fn(); } catch (const std::exception& e) { qWarning().noquote() << "Tray action failed:" << e.what(); }
     }
     void retranslate() {
-        m_play->setText(m_wasPlaying ? tr("❚❚ Пауза") : tr("▶ Воспроизвести"));
-        m_prev->setText(tr("⏮ Предыдущий"));
-        m_next->setText(tr("⏭ Следующий"));
         m_open->setText(tr("Открыть плеер"));
         m_quit->setText(tr("Выход"));
         m_lastText.clear();
@@ -292,7 +287,7 @@ private:
     QSystemTrayIcon* m_tray = nullptr;
     QMenu* m_menu = nullptr;
     TrayCard* m_card = nullptr;
-    QAction *m_play, *m_prev, *m_next, *m_open, *m_quit;
+    QAction *m_open, *m_quit;
     QString m_lang, m_lastText;
     bool m_shown = true, m_wasPlaying = false;
 };
@@ -325,6 +320,10 @@ private:
     bool m_quitting = false;
     QString m_mkTitle, m_mkArtist, m_mkAlbum, m_mkCover, m_mkStatus;
     double m_mkLastPos = -100.0;
+    bool m_smtcRound = true, m_smtcPulse = false;
+    double m_pulseLevel = 0.0;
+    int m_pulseStep = 8;
+    std::chrono::steady_clock::time_point m_lastPulse{};
 };
 
 int BackendApplication::run(QCoreApplication* app, bool trayPossible) {
@@ -417,6 +416,12 @@ void BackendApplication::applyAppSettings() {
     if (version == m_appliedVersion) return;
     m_appliedVersion = version;
     if (m_tray) m_tray->setShown(json::getBool(app, "tray", true));
+    {
+        const QJsonObject styled = styles::effectiveApp(app);
+        m_smtcRound = json::getBool(styled, "smtc_round", true);
+        m_smtcPulse = json::getBool(styled, "smtc_pulse", false);
+        m_pulseStep = 8;
+    }
     const bool want = json::getBool(app, "media_keys", true) && m_mediaKeysAllowed;
     if (want && !m_mk) {
         try {
@@ -450,6 +455,24 @@ void BackendApplication::syncMediaKeys() {
     const double pos = json::getDouble(tr_, "position"), dur = json::getDouble(tr_, "duration");
     const bool statusChanged = status != m_mkStatus;
     if (statusChanged) { m_mkStatus = status; m_mk->setStatus(status); }
+    {
+        // Flyout cover: rounded corners + sound reaction (fast attack, slow release, 8 quantised steps, 0.12 s).
+        int step = -1;
+        if (m_smtcPulse) {
+            if (status != "playing") { m_pulseStep = 8; step = 8; }
+            else {
+                const auto now = std::chrono::steady_clock::now();
+                if (now - m_lastPulse >= std::chrono::milliseconds(120)) {
+                    m_lastPulse = now;
+                    const double raw = m_ctl->rawLevel();
+                    m_pulseLevel = raw > m_pulseLevel ? raw : m_pulseLevel * 0.7 + raw * 0.3;
+                    m_pulseStep = static_cast<int>(std::lround(std::max(0.0, std::min(1.0, m_pulseLevel)) * 8));
+                }
+                step = m_pulseStep;
+            }
+        }
+        m_mk->setCoverStyle(m_smtcRound, step);
+    }
     if (statusChanged || std::fabs(pos - m_mkLastPos) >= 1.0 || pos < m_mkLastPos) {
         m_mkLastPos = pos;
         m_mk->setPosition(pos, dur);

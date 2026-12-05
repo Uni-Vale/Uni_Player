@@ -1,6 +1,7 @@
 #include "controller.h"
 
 #include <QDir>
+#include <QUrl>
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QVariantMap>
@@ -33,7 +34,13 @@ bool fileExists(const QString& path) {
     return QFileInfo(path).isFile();
 }
 
-QString expandUser(const QString& p) {
+QString expandUser(const QString& p0) {
+    // Defensive: a client may hand over a file:// URL (drag & drop) instead of a local path.
+    QString p = p0;
+    if (p.startsWith(QLatin1String("file:"), Qt::CaseInsensitive)) {
+        const QUrl u(p);
+        if (u.isLocalFile()) p = u.toLocalFile();
+    }
     if (p == QLatin1String("~")) return QDir::homePath();
     if (p.startsWith(QLatin1String("~/")) || p.startsWith(QLatin1String("~\\"))) return QDir::homePath() + p.mid(1);
     return p;

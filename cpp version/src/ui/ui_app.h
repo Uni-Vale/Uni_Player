@@ -25,6 +25,7 @@ struct UiArgs {
     QString gfx = QStringLiteral("auto");
     bool verbose = false;
     bool noAutostart = false;
+    bool openPlaylist = false;   // --open-playlist: start with the playlist drawer open
     double smokeTest = 0.0;   // --smoke-test SECONDS (diagnostics)
     QStringList paths;
     QStringList rawArgs;   // original argv[1:], reused for the renderer relaunch

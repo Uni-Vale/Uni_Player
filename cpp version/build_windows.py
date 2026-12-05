@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
 """UNI Audio - Windows build driver (MSVC + Qt 6).
 
-Replaces build_windows.ps1 with a self-contained Python script (standard library only, no pip
-installs).  It
+A self-contained Python script (standard library only, no pip installs).  It
 
-  1. checks the toolchain (Visual Studio C++ workload, Windows SDK, CMake, generator, tar, Qt,
-     disk space, network when downloads are needed) and explains what is missing,
-  2. prepares third-party dependencies in --deps-dir (cached between runs):
+  1. checks the toolchain (Visual Studio C++ workload, Windows SDK, CMake, generator, archive
+     tool, disk space, network when downloads are needed) and explains what is missing,
+  2. locates Qt 6.5+: an existing installation (--qt-dir, C:\\Qt\\..., Qt6_DIR, qmake) or the
+     dependency cache is reused; only when neither exists does it download Qt 6.8.2 for
+     win64_msvc2022_64 from download.qt.io into --deps-dir\\qt (SHA-1 verified, cached between
+     runs).  The downloader lives in deps_bootstrap.py,
+  3. prepares the remaining third-party dependencies in --deps-dir (cached between runs):
         FFmpeg 7.1      prebuilt shared build, DLLs are copied next to the executables
         PortAudio 19.7  built from source (static, WASAPI/WDMKS/MME)
         TagLib 2.0.2    built from source (static) + utfcpp
-  3. configures and builds uni_audio_backend / uni_audio_ui (optionally uni_tests),
-  4. deploys the Qt runtime with windeployqt into --dist-dir,
-  5. labels the produced folder with *medium* integrity so a normal (non-elevated) user can write
+  4. configures and builds uni_audio_backend / uni_audio_ui (optionally uni_tests),
+  5. deploys the Qt runtime with windeployqt into --dist-dir,
+  6. labels the produced folder with *medium* integrity so a normal (non-elevated) user can write
      next to it, and reports if a stale admin-owned %LOCALAPPDATA%\\UNI Audio would block starts.
 
 Usage:
+    python build_windows.py                                # auto-detect or download Qt
     python build_windows.py --qt-dir C:\\Qt\\6.8.2\\msvc2022_64
     python build_windows.py --check-only
     python build_windows.py --tests --clean
+    python build_windows.py --no-download --qt-dir ...     # fully offline
 """
 
 from __future__ import annotations
@@ -36,6 +41,17 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from deps_bootstrap import (
+    DEFAULT_QT_VERSION,
+    BootstrapError,
+    download,
+    ensure_qt,
+    extract_archive,
+    find_qt,
+    qt_missing_modules,
+    qt_version_string,
+)
+
 # ------------------------------------------------------------------------------------------------
 # Constants
 # ------------------------------------------------------------------------------------------------
@@ -52,10 +68,6 @@ TAGLIB_DIR = "taglib-2.0.2"
 UTFCPP_URL = "https://codeload.github.com/nemtrif/utfcpp/tar.gz/refs/tags/v4.0.6"
 UTFCPP_ARCHIVE = "utfcpp-4.0.6.tar.gz"
 UTFCPP_DIR = "utfcpp-4.0.6"
-
-QT_REPO = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_{d}/qt6_{d}/"
-QT_MODULES = ("qtbase", "qtsvg", "qtdeclarative", "qttools", "qttranslations")
-QT_ADDONS = ("qt5compat", "qtshadertools", "qtimageformats")
 
 MIN_FREE_GB = 6.0
 ANSI = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
@@ -321,123 +333,27 @@ def check_archive_tool() -> Path:
          "Windows 10 1803+ ships tar.exe; otherwise install 7-Zip.")
 
 
-def test_qt_dir(path: Path) -> bool:
-    return ((path / "bin" / "windeployqt.exe").is_file()
-            and (path / "lib" / "cmake" / "Qt6" / "Qt6Config.cmake").is_file())
-
-
-def qt_version(qt: Path) -> str:
-    qmake = qt / "bin" / "qmake.exe"
-    if qmake.is_file():
-        proc = run([qmake, "-query", "QT_VERSION"], quiet=True, check=False)
-        if proc.returncode == 0 and proc.stdout.strip():
-            return proc.stdout.strip()
-    qconfig = qt / "mkspecs" / "qconfig.pri"
-    if qconfig.is_file():
-        m = re.search(r"QT_VERSION\s*=\s*([\w.]+)", qconfig.read_text(encoding="utf-8", errors="replace"))
-        if m:
-            return m.group(1)
-    return "unknown"
-
-
-def find_qt(explicit: Path | None, deps: Path) -> Path:
-    if explicit:
-        if not test_qt_dir(explicit):
-            fail(f"Qt not found in {explicit}.",
-                 "Expected bin\\windeployqt.exe and lib\\cmake\\Qt6\\Qt6Config.cmake - pass the "
-                 "msvc2022_64 directory of a Qt 6.5+ installation.")
-        return explicit.resolve()
-    local = deps / "qt"
-    if test_qt_dir(local):
-        return local.resolve()
-    found: list[Path] = []
-    for base in (Path("C:/Qt"), Path("D:/Qt"), Path.home() / "Qt"):
-        if not base.is_dir():
-            continue
-        for version_dir in sorted(base.iterdir(), reverse=True):
-            if not version_dir.is_dir():
-                continue
-            for abi in version_dir.glob("msvc*"):
-                if test_qt_dir(abi):
-                    found.append(abi)
-    if found:
-        warn(f"--qt-dir not given, using {found[0]}")
-        return found[0].resolve()
-    fail("Qt 6.5+ (MSVC 2022 x64) not found.",
-         "Install Qt with the Qt online installer or pass --qt-dir C:\\Qt\\6.8.2\\msvc2022_64.")
-
-
 def check_qt_modules(qt: Path) -> None:
-    required = {
-        "Qt6QuickControls2": qt / "lib" / "cmake" / "Qt6QuickControls2" / "Qt6QuickControls2Config.cmake",
-        "Qt6Core5Compat": qt / "lib" / "cmake" / "Qt6Core5Compat" / "Qt6Core5CompatConfig.cmake",
-        "QtQuick.Effects": qt / "qml" / "QtQuick" / "Effects" / "qmldir",
-        "Qt5Compat.GraphicalEffects": qt / "qml" / "Qt5Compat" / "GraphicalEffects" / "qmldir",
-    }
-    missing = [name for name, path in required.items() if not path.exists()]
+    missing = qt_missing_modules(qt)
     if missing:
         fail("Qt installation is missing required modules: " + ", ".join(missing),
-             "Add 'Qt 5 Compatibility Module', 'Qt Shader Tools' and 'Qt Quick' in the Qt maintenance tool.")
+             "Add 'Qt 5 Compatibility Module', 'Qt Shader Tools' and 'Qt Quick' in the Qt "
+             "maintenance tool, or let the script download Qt 6.8.2 (drop --no-download).")
 
 
-# ------------------------------------------------------------------------------------------------
-# Downloads / archives
-# ------------------------------------------------------------------------------------------------
-def download(url: str, dest: Path) -> Path:
-    if dest.is_file() and dest.stat().st_size > 0:
-        info(f"cached {dest.name}")
-        return dest
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_suffix(dest.suffix + ".part")
-    info(f"downloading {url}")
-    start = time.time()
+def locate_qt(args: argparse.Namespace, allow_download: bool) -> Path:
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "uni-build"})
-        with urllib.request.urlopen(request, timeout=120) as response, open(part, "wb") as handle:
-            total = int(response.headers.get("Content-Length") or 0)
-            done = 0
-            last_report = 0.0
-            while True:
-                chunk = response.read(1 << 20)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                done += len(chunk)
-                now = time.time()
-                if now - last_report > 1.0:
-                    last_report = now
-                    if total:
-                        print(f"      {done / 2**20:6.1f} / {total / 2**20:6.1f} MB", end="\r")
-                    else:
-                        print(f"      {done / 2**20:6.1f} MB", end="\r")
-    except (urllib.error.URLError, OSError) as exc:
-        part.unlink(missing_ok=True)
-        raise BuildError(f"download failed: {url} ({exc})") from exc
-    if not part.is_file() or part.stat().st_size == 0:
-        part.unlink(missing_ok=True)
-        raise BuildError(f"empty download: {url}")
-    part.replace(dest)
-    print(f"      {dest.name}: {dest.stat().st_size / 2**20:.1f} MB in {time.time() - start:.1f}s")
-    return dest
-
-
-def extract(archive: Path, dest: Path, tar_tool: Path) -> None:
-    dest.mkdir(parents=True, exist_ok=True)
-    info(f"extracting {archive.name}")
-    if tar_tool.name.lower().startswith("tar"):
-        proc = run([tar_tool, "-xf", archive, "-C", dest], capture=True, check=False)
-        if proc.returncode != 0:
-            raise BuildError(f"tar.exe could not extract {archive.name}: {proc.stderr.strip()}")
-        return
-    proc = run([tar_tool, "x", "-y", f"-o{dest}", archive], capture=True, check=False)
-    if proc.returncode != 0:
-        raise BuildError(f"7z could not extract {archive.name}: {proc.stderr.strip()}")
+        return ensure_qt(args.deps_dir, version=args.qt_version, explicit=args.qt_dir,
+                         allow_download=allow_download, mirror=args.qt_mirror)
+    except BootstrapError as error:
+        fail(str(error), error.hint)
+        raise
 
 
 # ------------------------------------------------------------------------------------------------
 # Dependencies
 # ------------------------------------------------------------------------------------------------
-def ensure_ffmpeg(deps: Path, dl: Path, tar_tool: Path) -> None:
+def ensure_ffmpeg(deps: Path, dl: Path) -> None:
     root = deps / "ffmpeg"
     if (root / "include" / "libavcodec" / "avcodec.h").is_file():
         ok(f"FFmpeg: {root}")
@@ -446,7 +362,7 @@ def ensure_ffmpeg(deps: Path, dl: Path, tar_tool: Path) -> None:
     tmp = deps / "tmp" / "ffmpeg-extract"
     if tmp.exists():
         shutil.rmtree(tmp, ignore_errors=True)
-    extract(archive, tmp, tar_tool)
+    extract_archive(archive, tmp)
     tops = [p for p in tmp.iterdir() if p.is_dir()]
     if not tops:
         raise BuildError("unexpected FFmpeg archive layout")
@@ -463,13 +379,13 @@ def ensure_ffmpeg(deps: Path, dl: Path, tar_tool: Path) -> None:
 
 
 def ensure_portaudio(deps: Path, dl: Path, src: Path, prefix: Path, build: Path,
-                     tar_tool: Path, cmake: Path, generator: str) -> None:
+                     cmake: Path, generator: str) -> None:
     lib = prefix / "lib" / "portaudio_static.lib"
     if lib.is_file():
         ok(f"PortAudio: {lib}")
         return
     archive = download(PORTAUDIO_URL, dl / PORTAUDIO_ARCHIVE)
-    extract(archive, src, tar_tool)
+    extract_archive(archive, src)
     source = src / PORTAUDIO_DIR
     if not source.is_dir():
         raise BuildError("PortAudio source not extracted")
@@ -497,15 +413,15 @@ def ensure_portaudio(deps: Path, dl: Path, src: Path, prefix: Path, build: Path,
 
 
 def ensure_taglib(deps: Path, dl: Path, src: Path, prefix: Path, build: Path,
-                  tar_tool: Path, cmake: Path, generator: str) -> None:
+                  cmake: Path, generator: str) -> None:
     lib = prefix / "lib" / "tag.lib"
     if lib.is_file():
         ok(f"TagLib: {lib}")
         return
     archive = download(TAGLIB_URL, dl / TAGLIB_ARCHIVE)
-    extract(archive, src, tar_tool)
+    extract_archive(archive, src)
     utf_archive = download(UTFCPP_URL, dl / UTFCPP_ARCHIVE)
-    extract(utf_archive, src, tar_tool)
+    extract_archive(utf_archive, src)
     source = src / TAGLIB_DIR
     utf_source = src / UTFCPP_DIR / "source"
     if not source.is_dir() or not (utf_source / "utf8.h").is_file():
@@ -523,8 +439,8 @@ def ensure_taglib(deps: Path, dl: Path, src: Path, prefix: Path, build: Path,
 
 
 def ensure_dependencies(args: argparse.Namespace, deps: Path, dl: Path, src: Path, prefix: Path,
-                        build: Path, tar_tool: Path, cmake: Path, generator: str) -> None:
-    if args.skip_deps:
+                        build: Path, cmake: Path, generator: str) -> None:
+    if args.skip_deps or args.no_download:
         missing = []
         if not (deps / "ffmpeg" / "include" / "libavcodec" / "avcodec.h").is_file():
             missing.append("FFmpeg")
@@ -533,14 +449,16 @@ def ensure_dependencies(args: argparse.Namespace, deps: Path, dl: Path, src: Pat
         if not (prefix / "lib" / "tag.lib").is_file():
             missing.append("TagLib")
         if missing:
-            fail("--skip-deps was given but these dependencies are missing: " + ", ".join(missing))
-        ok("dependencies: reuse --deps-dir")
+            flag = "--skip-deps" if args.skip_deps else "--no-download"
+            fail(f"{flag} was given but these dependencies are missing: " + ", ".join(missing),
+                 "run once without that flag so the script can download/build them")
+        ok(f"dependencies: reusing {deps}")
         return
     if not check_network(FFMPEG_URL):
         warn("download server is not reachable (proxy/firewall?) - only cached archives will be used")
-    ensure_ffmpeg(deps, dl, tar_tool)
-    ensure_portaudio(deps, dl, src, prefix, build, tar_tool, cmake, generator)
-    ensure_taglib(deps, dl, src, prefix, build, tar_tool, cmake, generator)
+    ensure_ffmpeg(deps, dl)
+    ensure_portaudio(deps, dl, src, prefix, build, cmake, generator)
+    ensure_taglib(deps, dl, src, prefix, build, cmake, generator)
 
 
 # ------------------------------------------------------------------------------------------------
@@ -626,6 +544,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--qt-dir", type=Path, default=None,
                         help="Qt 6.5+ installation for MSVC 2022 x64 (auto-detected when omitted)")
+    parser.add_argument("--qt-version", default=DEFAULT_QT_VERSION,
+                        help="Qt version to download when no usable Qt is installed")
+    parser.add_argument("--qt-mirror", default=None,
+                        help="Qt repository mirror base URL (default: download.qt.io + fallbacks)")
+    parser.add_argument("--no-download", action="store_true",
+                        help="never download anything; fail when a dependency is missing")
     parser.add_argument("--deps-dir", type=Path, default=ROOT / ".deps",
                         help="where dependencies are downloaded/built")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build",
@@ -664,6 +588,17 @@ def main(argv: list[str]) -> int:
     print(f"  dist : {args.dist_dir}")
     print(f"  python: {sys.version.split()[0]}")
 
+    # Qt tools and MSBuild need a writable scratch directory; the inherited %TEMP% is not always
+    # usable (redirected profiles, long paths, sandboxed terminals), so keep it inside the deps.
+    if not args.check_only:
+        scratch = args.deps_dir / "tmp"
+        try:
+            scratch.mkdir(parents=True, exist_ok=True)
+            os.environ["TMP"] = str(scratch)
+            os.environ["TEMP"] = str(scratch)
+        except OSError as error:
+            warn(f"cannot use {scratch} as the temporary directory: {error}")
+
     if is_elevated():
         warn("running elevated: files created by this build will be owned by Administrators.")
         warn("run the script as the normal user, or pass --fix-appdata / relabel dist afterwards.")
@@ -692,21 +627,31 @@ def main(argv: list[str]) -> int:
 
     # ---- 2. Qt --------------------------------------------------------------------------------
     step(2, "Locating Qt")
-    qt = find_qt(args.qt_dir, args.deps_dir)
-    check_qt_modules(qt)
-    ok(f"Qt {qt_version(qt)}: {qt}")
-
     if args.check_only:
+        qt = (locate_qt(args, allow_download=False) if args.qt_dir is not None
+              else find_qt(args.deps_dir))
+        if qt is None:
+            warn("Qt is not installed yet; the next build downloads "
+                 f"Qt {args.qt_version} into {args.deps_dir / 'qt'} (network required)")
+        else:
+            check_qt_modules(qt)
+            ok(f"Qt {qt_version_string(qt)}: {qt}")
         report_appdata(args.fix_appdata)
-        print(_c("\nAll checks passed.", "1;32"))
+        if qt is None:
+            print(_c("\nChecks passed; Qt will be downloaded on the next build.", "1;32"))
+        else:
+            print(_c("\nAll checks passed.", "1;32"))
         return 0
+    qt = locate_qt(args, allow_download=not args.no_download)
+    check_qt_modules(qt)
+    ok(f"Qt {qt_version_string(qt)}: {qt}")
 
     # ---- 3. dependencies ----------------------------------------------------------------------
     step(3, "Preparing dependencies")
     dl, src, prefix = args.deps_dir / "dl", args.deps_dir / "src", args.deps_dir / "prefix"
     for path in (args.deps_dir, dl, src, prefix):
         path.mkdir(parents=True, exist_ok=True)
-    ensure_dependencies(args, args.deps_dir, dl, src, prefix, args.build_dir, tar_tool, cmake, generator)
+    ensure_dependencies(args, args.deps_dir, dl, src, prefix, args.build_dir, cmake, generator)
 
     # ---- 4. configure -------------------------------------------------------------------------
     step(4, "Configuring")
@@ -799,6 +744,11 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except BuildError as error:
         print(f"\n{_c('ERROR:', '1;31')} {error}")
+        sys.exit(1)
+    except BootstrapError as error:
+        print(f"\n{_c('ERROR:', '1;31')} {error}")
+        if error.hint:
+            print(f"       {error.hint}")
         sys.exit(1)
     except KeyboardInterrupt:
         print("\ninterrupted")

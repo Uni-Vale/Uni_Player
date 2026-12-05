@@ -25,7 +25,6 @@
 
 #include "bridge.h"
 #include "common/constants.h"
-#include "common/dialogs.h"
 #include "common/icons.h"
 #include "common/log_setup.h"
 #include "common/paths.h"
@@ -81,6 +80,8 @@ bool parseUiArgs(const QStringList& argv, UiArgs& out, QString& error, bool& exi
             out.gfx = value;
         } else if (name == QLatin1String("--verbose")) {
             out.verbose = true;
+        } else if (name == QLatin1String("--open-playlist")) {
+            out.openPlaylist = true;
         } else if (name == QLatin1String("--no-autostart")) {
             out.noAutostart = true;
         } else if (name == QLatin1String("--smoke-test")) {
@@ -95,7 +96,7 @@ bool parseUiArgs(const QStringList& argv, UiArgs& out, QString& error, bool& exi
         } else if (name == QLatin1String("--help")) {
             error = QStringLiteral(
                 "usage: uni_audio_ui [--gfx {auto,vulkan,d3d11,d3d12,opengl,software}] [--verbose]\n"
-                "                    [--no-autostart] [--smoke-test SECONDS] [paths ...]");
+                "                    [--no-autostart] [--open-playlist] [--smoke-test SECONDS] [paths ...]");
             exitNow = true;
             return true;
         } else {
@@ -145,23 +146,12 @@ UiApplication::UiApplication(QGuiApplication* app, const UiArgs& args, const ui:
             if (activateExisting(m_openPaths)) { activated = true; break; }
             QThread::msleep(200);
         }
-        if (!activated) {
-            const QString reason = describeLockFailure(*m_lock, paths::uiLockPath());
-            const QString statePath = QDir(QFileInfo(paths::uiLockPath()).absolutePath()).absolutePath();
-            QString text = QStringLiteral("Не удалось запустить UNI Audio.\n\n%1\n\n").arg(reason);
-            if (security::isLowIntegrity()) text += QString::fromUtf8(security::kLowIntegrityHelp) + QStringLiteral("\n\n");
-            text += QStringLiteral(
-                        "Файлы состояния: %1\n\n"
-                        "Если программа уже запущена — закройте её (включая backend в диспетчере задач). "
-                        "Если папку создавал запуск от имени администратора, обычному пользователю она "
-                        "может быть недоступна: переименуйте её и запустите снова.")
-                        .arg(statePath);
-            showErrorDialog(QStringLiteral("UNI Audio"), text);
-            m_exitCode = 2;
-        }
+        if (!activated)
+            qCritical().noquote() << "UI lock not acquired:" << describeLockFailure(*m_lock, paths::uiLockPath());
         delete m_lock;
         m_lock = nullptr;
         m_exit = true;
+        m_exitCode = 0;
         return;
     }
     setup();
@@ -256,6 +246,7 @@ void UiApplication::setup() {
     }
 
     connect(m_app, &QCoreApplication::aboutToQuit, this, &UiApplication::cleanup);
+    if (m_args.openPlaylist && m_window) m_window->setProperty("playlistOpen", true);
     if (m_args.smokeTest > 0) {
         qInfo("Smoke test: will exit after %.1f seconds", m_args.smokeTest);
         QTimer::singleShot(int(qMax(0.2, m_args.smokeTest) * 1000), m_app, &QCoreApplication::quit);

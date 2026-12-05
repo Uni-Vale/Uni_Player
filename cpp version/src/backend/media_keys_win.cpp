@@ -32,8 +32,14 @@
 
 #include "common/icons.h"
 
+#include <QBuffer>
 #include <QDebug>
+#include <QFile>
+#include <QImage>
+#include <QPainter>
+#include <QPainterPath>
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <future>
@@ -153,6 +159,49 @@ void registerAppIdentity(const std::wstring& iconPath) {
     RegCloseKey(key);
 }
 
+// Square, optionally rounded (real alpha) and optionally shrunk cover PNG (port of _style_cover).
+// step 0..8 shrinks the picture inside a transparent canvas - this is how the sound reaction is shown
+// (the media flyout cannot animate).  Pure QImage/QPainter, safe on any thread.
+QByteArray styleCover(const QByteArray& data, bool rounded, int step) {
+    QImage src = QImage::fromData(data);
+    if (src.isNull()) return data;
+    const int size = 256;
+    src = src.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int side = std::min(src.width(), src.height());
+    src = src.copy((src.width() - side) / 2, (src.height() - side) / 2, side, side)
+              .scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    QImage img(size, size, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    {
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        if (rounded) {
+            QPainterPath path;
+            const double r = size * 0.17;
+            path.addRoundedRect(QRectF(0, 0, size, size), r, r);
+            p.setClipPath(path);
+        }
+        p.drawImage(0, 0, src);
+    }
+    if (step >= 0) {
+        const double scale = 0.80 + 0.20 * std::max(0, std::min(8, step)) / 8.0;
+        const int inner = std::max(8, static_cast<int>(size * scale));
+        QImage shrunk = img.scaled(inner, inner, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        QImage canvas(size, size, QImage::Format_ARGB32_Premultiplied);
+        canvas.fill(Qt::transparent);
+        QPainter p(&canvas);
+        p.drawImage((size - inner) / 2, (size - inner) / 2, shrunk);
+        p.end();
+        img = canvas;
+    }
+    QByteArray out;
+    QBuffer buf(&out);
+    buf.open(QIODevice::WriteOnly);
+    img.save(&buf, "PNG");
+    return out;
+}
+
 class SmtcThread {
 public:
     SmtcThread(std::shared_ptr<detail::ActionSink> sink, MediaKeys* owner, std::wstring iconPng, std::wstring iconIco)
@@ -185,6 +234,12 @@ public:
         m_metaDirty = true;
         m_cv.notify_all();
     }
+    void setCoverStyle(bool rounded, int step) {
+        std::lock_guard<std::mutex> g(m_mutex);
+        if (rounded == m_round && step == m_step) return;
+        m_round = rounded; m_step = step; m_styleDirty = true;
+        m_cv.notify_all();
+    }
     void setStatus(const QString& s) {
         std::lock_guard<std::mutex> g(m_mutex);
         m_status = s; m_statusDirty = true;
@@ -210,24 +265,25 @@ private:
         }
     }
 
-    wss::RandomAccessStreamReference buildThumbnail(const QByteArray& png) {
-        if (!png.isEmpty()) {
-            wss::InMemoryRandomAccessStream stream;
-            wss::DataWriter writer(stream);
-            const uint8_t* p = reinterpret_cast<const uint8_t*>(png.constData());
-            writer.WriteBytes(winrt::array_view<const uint8_t>(p, p + png.size()));
-            writer.StoreAsync().get();
-            writer.FlushAsync().get();
-            writer.DetachStream();
-            stream.Seek(0);
-            return wss::RandomAccessStreamReference::CreateFromStream(stream);
+    wss::RandomAccessStreamReference buildThumbnail(const QByteArray& cover, bool rounded, int step) {
+        QByteArray data = cover;
+        const bool haveCover = !cover.isEmpty();
+        if (!haveCover && !m_iconPng.empty()) {
+            // No track cover -> the app icon, never an empty tile.
+            QFile f(QString::fromStdWString(m_iconPng));
+            if (f.open(QIODevice::ReadOnly)) data = f.readAll();
         }
-        // No track cover -> the app icon, never an empty tile.
-        if (!m_iconPng.empty()) {
-            auto file = winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(winrt::hstring(m_iconPng)).get();
-            return wss::RandomAccessStreamReference::CreateFromFile(file);
-        }
-        return nullptr;
+        if (data.isEmpty()) return nullptr;
+        if ((haveCover && rounded) || step >= 0) data = styleCover(data, haveCover && rounded, step);
+        wss::InMemoryRandomAccessStream stream;
+        wss::DataWriter writer(stream);
+        const uint8_t* p = reinterpret_cast<const uint8_t*>(data.constData());
+        writer.WriteBytes(winrt::array_view<const uint8_t>(p, p + data.size()));
+        writer.StoreAsync().get();
+        writer.FlushAsync().get();
+        writer.DetachStream();
+        stream.Seek(0);
+        return wss::RandomAccessStreamReference::CreateFromStream(stream);
     }
 
     void run(std::promise<bool> ready) {
@@ -289,30 +345,33 @@ private:
         if (ok) {
             // Cover thumbnails are cached by content so identical covers are not rebuilt.
             QByteArray lastCover; bool haveCover = false;
+            bool lastRound = true; int lastStep = -2;
             wss::RandomAccessStreamReference thumb{nullptr};
             for (;;) {
                 QString title, artist, album, status;
                 QByteArray cover;
                 double pos = 0, dur = 0;
-                bool meta, st, ps;
+                bool meta, st, ps, sty;
+                bool round = true; int step = -1;
                 {
                     std::unique_lock<std::mutex> lk(m_mutex);
-                    m_cv.wait(lk, [&] { return m_stop || m_metaDirty || m_statusDirty || m_posDirty; });
+                    m_cv.wait(lk, [&] { return m_stop || m_metaDirty || m_statusDirty || m_posDirty || m_styleDirty; });
                     if (m_stop) break;
-                    meta = m_metaDirty; st = m_statusDirty; ps = m_posDirty;
-                    m_metaDirty = m_statusDirty = m_posDirty = false;
+                    meta = m_metaDirty; st = m_statusDirty; ps = m_posDirty; sty = m_styleDirty;
+                    m_metaDirty = m_statusDirty = m_posDirty = m_styleDirty = false;
+                    round = m_round; step = m_step;
                     title = m_title; artist = m_artist; album = m_album; cover = m_cover; status = m_status;
                     pos = m_pos; dur = m_dur;
                 }
-                if (meta) {
+                if (meta || sty) {
                     try {
-                        if (!haveCover || cover != lastCover) {
-                            try { thumb = buildThumbnail(cover); }
+                        if (!haveCover || cover != lastCover || round != lastRound || step != lastStep) {
+                            try { thumb = buildThumbnail(cover, round, step); }
                             catch (const winrt::hresult_error& e) {
                                 thumb = nullptr;
                                 qWarning().noquote() << "SMTC cover could not be set:" << QString::fromStdWString(e.message().c_str());
                             }
-                            lastCover = cover; haveCover = true;
+                            lastCover = cover; haveCover = true; lastRound = round; lastStep = step;
                         }
                         auto up = smtc.DisplayUpdater();
                         up.Type(wm::MediaPlaybackType::Music);
@@ -364,7 +423,9 @@ private:
 
     std::mutex m_mutex;
     std::condition_variable m_cv;
-    bool m_stop = false, m_metaDirty = false, m_statusDirty = false, m_posDirty = false;
+    bool m_stop = false, m_metaDirty = false, m_statusDirty = false, m_posDirty = false, m_styleDirty = false;
+    bool m_round = true;
+    int m_step = -1;
     QString m_title, m_artist, m_album, m_status;
     QByteArray m_cover;
     double m_pos = 0, m_dur = 0;
@@ -437,6 +498,14 @@ void MediaKeys::setMetadata(const QString& title, const QString& artist, const Q
     if (d->smtc) d->smtc->setMetadata(title, artist, album, coverPng);
 #else
     Q_UNUSED(title) Q_UNUSED(artist) Q_UNUSED(album) Q_UNUSED(coverPng)
+#endif
+}
+
+void MediaKeys::setCoverStyle(bool rounded, int step) {
+#ifndef UNI_MK_NO_WINRT
+    if (d->smtc) d->smtc->setCoverStyle(rounded, step);
+#else
+    Q_UNUSED(rounded) Q_UNUSED(step)
 #endif
 }
 

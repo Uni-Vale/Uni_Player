@@ -3,9 +3,7 @@
 //  * Windows : SystemMediaTransportControls (Bluetooth headset buttons, flyout) through a
 //              Windows.Media.Playback.MediaPlayer host + RegisterHotKey thread for keyboard keys.
 //  * Linux   : MPRIS 2 service "org.mpris.MediaPlayer2.uni_audio" on the session bus.
-//              The Python X11 XGrabKey fallback is intentionally NOT ported: MPRIS is the portable
-//              route (desktops translate hardware keys to MPRIS calls); a bus-less session simply
-//              has no media keys.
+//              Falls back to an X11 XGrabKey listener (libX11 via dlopen) when MPRIS is unavailable.
 //
 // Everything degrades gracefully: start() returns false, never throws.  All public methods must
 // be called from the thread that owns the object (the GUI thread); the `action` signal is always
@@ -74,6 +72,9 @@ public:
 
     // Metadata for the OS media panel; cover = PNG bytes (may be empty).
     void setMetadata(const QString& title, const QString& artist, const QString& album, const QByteArray& coverPng);
+    // Cover look in the OS flyout (Windows SMTC): `rounded` bakes rounded corners; `step` 0..8 shrinks the picture
+    // (sound reaction), -1 = no reaction.  No-op on other platforms.
+    void setCoverStyle(bool rounded, int step);
     void setStatus(const QString& status);   // "playing" | "paused" | "stopped" | anything else = stopped
     void setPosition(double pos, double duration);
 
@@ -81,6 +82,7 @@ signals:
     void action(const QString& name);        // "play","pause","toggle","stop","next","previous"
 
 private:
+    bool startMpris();                        // Linux only (defined in media_keys_linux.cpp)
     struct Impl;                              // defined per platform
     std::unique_ptr<Impl> d;
 };
