@@ -140,13 +140,13 @@ python ui.py
 - `python/uni_audio/protocol.py`, `ipc_server.py`, `ui/ipc_client.py` — протокол и межпроцессное взаимодействие.
 - `python/uni_audio/stream_server.py` — HTTP-трансляция аудио.
 - `python/scripts/` — вспомогательные диагностические и сервисные скрипты.
-- `cpp version/` — исходный код C++-версии проекта, публикуемый вместе с этим обновлением.
+- `native/` — исходный код C++-версии проекта, публикуемый вместе с этим обновлением.
 
 ### Разработка и перенос на C++
 
 Проект был **«навайбкоден»**: при разработке активно использовались AI-инструменты. При этом это не означает, что код просто был сгенерирован и оставлен без проверки: приложение запускалось, тестировалось, поведение и возникавшие проблемы проверялись и исправлялись. Разработку, интеграцию и тестирование вёл **один человек — автор проекта**.
 
-Перенос UNI Audio на C++ уже перешёл из стадии планирования в практическую разработку: **код C++-версии публикуется в Git-репозитории одновременно с этим обновлением README**. Исходный код находится в отдельной папке `cpp version/`.
+Перенос UNI Audio на C++ уже перешёл из стадии планирования в практическую разработку: **код C++-версии публикуется в Git-репозитории одновременно с этим обновлением README**. Исходный код находится в отдельной папке `native/`.
 
 На текущем этапе приложение собирается и запускается от имени обычного пользователя со средним уровнем целостности (без повышения прав администратора). Основная база приложения работает, однако пара небольших функций пока не функционирует. C++-версия публикуется с этими известными ограничениями: это промежуточная разработка, а не заявление о полностью завершённом и проверенном переносе.
 
@@ -293,13 +293,13 @@ Overriding the backend may affect transparency, stability and performance. It is
 - `python/uni_audio/protocol.py`, `ipc_server.py`, `ui/ipc_client.py` — IPC protocol and communication.
 - `python/uni_audio/stream_server.py` — HTTP audio streaming.
 - `python/scripts/` — helper, diagnostic and maintenance scripts.
-- `cpp version/` — C++ implementation source code, published together with this README update.
+- `native/` — C++ implementation source code, published together with this README update.
 
 ### Development approach and C++ port
 
 The project was **"vibe-coded"**, with AI tools used extensively during development. However, the code was not simply generated and left unchecked: the application was run and tested, its behaviour was reviewed, and issues found during development were investigated and fixed. Development, integration and testing were handled by **one person — the project author**.
 
-The UNI Audio C++ port has moved beyond the planning stage: **the C++ implementation is being published in the Git repository together with this README update**. Its source code is located in the separate `cpp version/` directory.
+The UNI Audio C++ port has moved beyond the planning stage: **the C++ implementation is being published in the Git repository together with this README update**. Its source code is located in the separate `native/` directory.
 
 At this stage, the application builds and runs as a regular user process with medium integrity level (without elevation to administrator). The core functionality is working, although a couple of smaller features are not functional yet. The C++ version is being published with these known limitations: it is an ongoing development build, not a claim that the port is complete or fully validated.
 
