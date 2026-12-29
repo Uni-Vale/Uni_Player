@@ -3,7 +3,6 @@ its wording (ru / en) and the sync of the "window look" with the backend.
 """
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from PySide6.QtCore import QObject, QTimer
@@ -44,15 +43,12 @@ _HINTS = {
     "aero_veil": "Затемнение под элементами для читаемости",
 }
 
-# (feature names, label, default): the window options of the "Окно" section.
+# (feature name, label, hint): the window options shown in the "ОКНО" settings card.
 _WINDOW_OPTIONS = [
-    ("always_on_top", ("always_on_top",), "Поверх всех окон", False),
-    ("resizable", ("resizable_width", "resizable_height"), "Изменение размера окна", True),
-    ("movable", ("movable",), "Перетаскивание окна за заголовок", True),
-    ("maximizable", ("maximizable",), "Разворачивание на весь экран", True),
+    ("always_on_top", "Поверх всех окон", "Окно плеера остаётся над остальными окнами", False),
+    ("resizable_width", "Изменение ширины окна", "Выключите, чтобы зафиксировать текущую ширину", True),
+    ("movable", "Перетаскивание окна за заголовок", "Выключите, чтобы окно нельзя было случайно сдвинуть", True),
 ]
-if os.name == "nt":
-    _WINDOW_OPTIONS.append(("snap", ("snap",), "Прилипание и системные анимации Windows", True))
 
 
 def shell_strings() -> dict[str, str]:
@@ -65,15 +61,13 @@ def shell_strings() -> dict[str, str]:
 
 
 def add_window_options(app: Any) -> None:
-    def apply(names: tuple[str, ...], value: bool) -> None:
-        for name in names:
-            setattr(app.features, name, value)
-
-    app.section("Окно")
-    for key, names, label, default in _WINDOW_OPTIONS:
-        app.switch(key, label, default, on_change=lambda v, n=names: apply(n, v))
-        apply(names, app.value(key))
-    app.button("Полный экран (F11)", app.toggle_fullscreen)
+    # The height is fixed, which also rules out maximize and full screen.
+    app.features.resizable_height = False
+    app.features.maximizable = False
+    app.features.fullscreen = False
+    for name, label, hint, default in _WINDOW_OPTIONS:
+        app.switch(name, label, default, hint=hint, on_change=lambda v, n=name: setattr(app.features, n, v))
+        setattr(app.features, name, app.value(name))
 
 
 class TitleBar(QObject):

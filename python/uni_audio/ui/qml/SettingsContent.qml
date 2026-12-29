@@ -4,8 +4,8 @@ import QtQuick.Layouts
 import UniKit
 import "."
 
-// Player part of the Uni_GUI settings panel (below the shell's "window" rows):
-// playback, output device, system, HTTP stream and language.
+// Player part of the Uni_GUI settings panel (replaces the shell's own rows):
+// interface, window, playback, output device, system, HTTP stream and language.
 ColumnLayout {
     id: root
     readonly property bool isOverlay: true
@@ -24,6 +24,14 @@ ColumnLayout {
         var v = styleSpec.visible_settings;
         return v === null || v === undefined || v.indexOf(key) >= 0;
     }
+    // Every style change cross-fades the window.  No animation only when the user turned
+    // them off in a style that has that switch (Eco forces them off itself).
+    function selectStyle(id) {
+        if (id === styleId) return;
+        var animate = styleId === "eco" || app.animations;
+        Theme.crossfade(function () { bridge.setUiStyle(id); }, animate);
+    }
+
     function revealMs() { return app.animations ? styleSpec.transition_ms : 0; }
 
     component Reveal: Item {
@@ -133,6 +141,40 @@ ColumnLayout {
         font.letterSpacing: 1.4
     }
 
+    SectionTitle { text: Tr.s("ИНТЕРФЕЙС") }
+    Group {
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        Repeater {
+            model: bridge.uiStyles
+            delegate: Rectangle {
+                required property var modelData
+                readonly property bool current: root.styleId === modelData.id
+                Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                radius: Theme.radiusMedium
+                color: current ? "#26FFB45E" : "#0EFFFFFF"
+                border.width: 1
+                border.color: current ? "#66FFB45E" : "#1DFFFFFF"
+                Text {
+                    anchors.centerIn: parent
+                    text: modelData.name
+                    color: parent.current ? Theme.textPrimary : Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    enabled: bridge.connected
+                    onClicked: root.selectStyle(modelData.id)
+                }
+            }
+        }
+    }
     Text {
         Layout.fillWidth: true
         text: Tr.s(root.styleSpec.hint)
@@ -142,16 +184,279 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
-    Reveal {
-        panel: root; key: "cover_pulse"
+    // A plain Column (not a layout): its implicitHeight follows the
+    // animated row heights reliably, so the group shrinks to fit.
+    Column {
+        id: viewCol
         Layout.fillWidth: true
-        Layout.preferredHeight: height
-        ToggleRow {
-            text: Tr.s("Реакция обложки на звук")
-            hint: Tr.s("Обложка «дышит» в такт громкости")
-            checked: root.app.cover_pulse
-            onToggled: bridge.setAppFlag("cover_pulse", !root.app.cover_pulse)
+        readonly property real rowsHeight: {
+            var h = 0;
+            for (var i = 0; i < children.length; ++i) h += children[i].height;
+            return h;
         }
+        Layout.preferredHeight: rowsHeight
+        Layout.minimumHeight: rowsHeight
+        Layout.maximumHeight: rowsHeight
+        Layout.topMargin: rowsHeight > 0.5 ? 0 : -10   // no gap under the hint when empty
+        spacing: 0
+
+        Reveal {
+            panel: root; key: "glass"
+            ToggleRow {
+                text: Tr.s("Прозрачность окна")
+                hint: Tr.s("Выключите, чтобы окно было полностью непрозрачным")
+                checked: root.app.glass
+                onToggled: bridge.setAppFlag("glass", !root.app.glass)
+            }
+        }
+        Reveal {
+            panel: root; key: "glass_opacity"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                visible: root.app.glass
+                label: Tr.s("Степень прозрачности")
+                toolTip: Tr.s("Чем больше значение, тем плотнее фон окна")
+                from: 0.35
+                to: 0.95
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.glass_opacity
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("glass_opacity", value); }
+                onCommitted: function(value) { bridge.setGlassOpacity(value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "blur"
+            ToggleRow {
+                text: Tr.s("Размытие фона по обложке")
+                hint: Tr.s("Размытая обложка за интерфейсом (нужна прозрачность)")
+                enabled: root.app.glass
+                checked: root.app.blur
+                onToggled: bridge.setAppFlag("blur", !root.app.blur)
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_haze"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Свечение обложки")
+                toolTip: Tr.s("Насколько сильно размытая обложка окрашивает и подсвечивает тело окна")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_haze
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_haze", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_haze", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_scatter"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Рассеяние света")
+                toolTip: Tr.s("Яркость голубого света по краям и мягких свечений внутри")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_scatter
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_scatter", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_scatter", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_warmth"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Температура света")
+                toolTip: Tr.s("От холодного голубого (0%) к тёплому янтарному (100%)")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_warmth
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_warmth", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_warmth", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_grain"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Зерно")
+                toolTip: Tr.s("Мелкая текстура по краям окна, как на срезе аэрогеля")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_grain
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_grain", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_grain", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_blur"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Мягкость дымки")
+                toolTip: Tr.s("Насколько сильно размыта обложка в теле окна")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_blur
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_blur", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_blur", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_rim"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Блеск края")
+                toolTip: Tr.s("Яркость светлой кромки и верхней грани окна")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_rim
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_rim", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_rim", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_shine"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Блик")
+                toolTip: Tr.s("Сила медленного светового блика; 0 — выключен")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_shine
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_shine", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_shine", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_flow"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Дрейф дымки")
+                toolTip: Tr.s("Скорость смещения дымки; 0 — неподвижна (меньше нагрузка на GPU)")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_flow
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_flow", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_flow", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "aero_veil"
+            ParamSlider {
+                Layout.fillWidth: true
+                compact: true
+                label: Tr.s("Подложка под текст")
+                toolTip: Tr.s("Затемнение под элементами для читаемости")
+                from: 0
+                to: 1
+                stepSize: 0.01
+                displayScale: 100
+                suffix: "%"
+                backendValue: root.app.aero_veil
+                enabled: bridge.connected
+                onMoved: function(value) { uni.setView("aero_veil", value); }
+                onCommitted: function(value) { bridge.setStyleParam("aero_veil", value); }
+            }
+        }
+        Reveal {
+            panel: root; key: "rounded"
+            ToggleRow {
+                text: Tr.s("Скруглённые углы окна")
+                hint: Tr.s("Выключите, если рамка вашего оконного менеджера скруглена иначе")
+                checked: root.app.rounded
+                onToggled: bridge.setAppFlag("rounded", !root.app.rounded)
+            }
+        }
+        Reveal {
+            panel: root; key: "cover_pulse"
+            ToggleRow {
+                text: Tr.s("Реакция обложки на звук")
+                hint: Tr.s("Обложка «дышит» в такт громкости")
+                checked: root.app.cover_pulse
+                onToggled: bridge.setAppFlag("cover_pulse", !root.app.cover_pulse)
+            }
+        }
+        Reveal {
+            panel: root; key: "animations"
+            ToggleRow {
+                text: Tr.s("Анимации интерфейса")
+                hint: Tr.s("Выключите, чтобы все переходы и эффекты происходили мгновенно")
+                checked: root.app.animations
+                onToggled: bridge.setAppFlag("animations", !root.app.animations)
+            }
+        }
+        Reveal {
+            panel: root; key: "animations"
+            ToggleRow {
+                visible: root.app.animations
+                text: Tr.s("Анимация закрытия")
+                hint: Tr.s("Окно сворачивается в линию при закрытии")
+                checked: uni.view.close_animation
+                onToggled: uni.setView("close_animation", !uni.view.close_animation)
+            }
+        }
+    }
+
+    }
+
+    SectionTitle { text: Tr.s("ОКНО") }
+    Group {
+
+    // the window options are registered by the application (shell glue)
+    Repeater {
+        model: uni.settingsItems
+        ToggleRow {
+            required property var modelData
+            visible: modelData.kind === "switch"
+            text: Theme.tr(modelData.text)
+            hint: Theme.tr(modelData.hint)
+            checked: modelData.value
+            onToggled: modelData.commit(!modelData.value)
+        }
+    }
+
     }
 
     SectionTitle { text: Tr.s("ВОСПРОИЗВЕДЕНИЕ") }
@@ -603,7 +908,5 @@ ColumnLayout {
             }
         }
     }
-
-    Item { Layout.preferredHeight: 6 }
     }
 }

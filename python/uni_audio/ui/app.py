@@ -130,7 +130,7 @@ class UiApplication:
         qml = Path(__file__).with_name("qml")
         context = {"bridge": bridge, "queueModel": bridge.queue_model, "dialogs": self._dialogs}
         app.set_content(qml / "Main.qml", bleed=True, **context)
-        app.set_settings_content(qml / "SettingsContent.qml", width=430)
+        app.set_settings_content(qml / "SettingsContent.qml", width=430, replace=True)
         app.on_drop(bridge.openPaths)
         app.on_open(bridge.queue_open_paths)
         app.on_ready(self._show_graphics_info)

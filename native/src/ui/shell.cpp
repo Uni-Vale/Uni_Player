@@ -64,25 +64,21 @@ QVariantMap shellStrings() {
 }
 
 void addWindowOptions(App& app) {
-    struct Option { const char* key; QStringList features; const char* label; bool fallback; };
-    const QList<Option> options{
-        {"always_on_top", {"always_on_top"}, "Поверх всех окон", false},
-        {"resizable", {"resizable_width", "resizable_height"}, "Изменение размера окна", true},
-        {"movable", {"movable"}, "Перетаскивание окна за заголовок", true},
-        {"maximizable", {"maximizable"}, "Разворачивание на весь экран", true},
-#ifdef _WIN32
-        {"snap", {"snap"}, "Прилипание и системные анимации Windows", true},
-#endif
+    struct Option { const char* name; const char* label; const char* hint; bool fallback; };
+    const Option options[] = {
+        {"always_on_top", "Поверх всех окон", "Окно плеера остаётся над остальными окнами", false},
+        {"resizable_width", "Изменение ширины окна", "Выключите, чтобы зафиксировать текущую ширину", true},
+        {"movable", "Перетаскивание окна за заголовок", "Выключите, чтобы окно нельзя было случайно сдвинуть", true},
     };
-    app.addSection("Окно");
+    // The height is fixed, which also rules out maximize and full screen.
+    app.features().set("resizable_height", false);
+    app.features().set("maximizable", false);
+    app.features().set("fullscreen", false);
     for (const Option& option : options) {
-        const auto apply = [&app, names = option.features](bool value) {
-            for (const QString& name : names) app.features().set(name, value);
-        };
-        app.addSwitch(option.key, option.label, option.fallback, apply);
-        apply(app.value(option.key).toBool());
+        const auto apply = [&app, name = option.name](bool value) { app.features().set(name, value); };
+        app.addSwitch(option.name, option.label, option.fallback, apply, option.hint);
+        apply(app.value(option.name).toBool());
     }
-    app.addButton("Полный экран (F11)", [&app] { app.toggleFullscreen(); });
 }
 
 TitleBar::TitleBar(App& app, UiBridge& bridge, FileDialogs& dialogs, QObject* parent)

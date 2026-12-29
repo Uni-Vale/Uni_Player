@@ -150,7 +150,7 @@ int UiApplication::run(int& argc, char** argv) {
                     {QStringLiteral("queueModel"), bridge.queueModel()},
                     {QStringLiteral("dialogs"), &dialogs}},
                    true);
-    app.setSettingsContent(QStringLiteral("qrc:/qml/SettingsContent.qml"), 430);
+    app.setSettingsContent(QStringLiteral("qrc:/qml/SettingsContent.qml"), 430, {}, true);
     app.onDrop([&bridge](const QStringList& dropped) {
         bridge.openPaths(QVariantList(dropped.begin(), dropped.end()));
     });

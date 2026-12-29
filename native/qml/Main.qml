@@ -137,7 +137,7 @@ Item {
         height: appWindow.height / appWindow.uiFit
         scale: appWindow.uiFit
         transformOrigin: Item.TopLeft
-        clip: true
+        // no clip: the breathing cover may reach over the title bar of the shell
 
         MouseArea {
             anchors.fill: parent

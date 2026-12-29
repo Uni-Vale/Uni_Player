@@ -15,7 +15,7 @@ class FileDialogs;
 class UiBridge;
 
 QVariantMap shellStrings();
-// The window options of the "Окно" settings section.
+// Window options of the "ОКНО" settings card; fixes the height, disables maximize / full screen.
 void addWindowOptions(App& app);
 
 // Open / add folder / export buttons; wording follows the language.
