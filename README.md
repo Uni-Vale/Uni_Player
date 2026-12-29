@@ -111,6 +111,8 @@ pip install -r requirements.txt
 python ui.py
 ```
 
+The window shell, settings panel, file picker and tray come from [Uni_GUI](https://github.com/Uni-Vale/Uni_GUI); `requirements.txt` installs it from GitHub, so Git must be available.
+
 Также в папке `python` есть `start_uni_audio.bat` для запуска UI через `pythonw` без консольного окна. Если используется виртуальное окружение `python/venv`, скрипт автоматически попробует запустить его `pythonw.exe`; в противном случае будет использован `pythonw` из PATH.
 
 Backend обычно запускается интерфейсом автоматически. Для диагностики его можно запустить отдельно из папки `python`:

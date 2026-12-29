@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import UniKit
 import "."
 
 // Crop frame for a picked cover picture.  The crop is only applied to the

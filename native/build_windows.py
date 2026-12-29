@@ -690,7 +690,9 @@ def main(argv: list[str]) -> int:
 
         windeployqt = qt / "bin" / "windeployqt.exe"
         run_stream([windeployqt, "--release", "--no-translations", "--compiler-runtime",
-                    "--qmldir", ROOT / "qml", "--dir", args.dist_dir,
+                    "--qmldir", ROOT / "qml",
+                    "--qmldir", (args.build_dir / "uni_gui_qml_dir.txt").read_text(encoding="utf-8").strip(),
+                    "--dir", args.dist_dir,
                     args.dist_dir / "uni_audio_ui.exe"])
         run_stream([windeployqt, "--release", "--no-translations", "--compiler-runtime",
                     "--dir", args.dist_dir, args.dist_dir / "uni_audio_backend.exe"])

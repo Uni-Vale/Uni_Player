@@ -152,13 +152,13 @@ def ipc_path() -> Path:
     return Path(tempfile.gettempdir()) / f"{APP_ID}_player.ipc"
 
 
+def ui_config_dir() -> Path:
+    """Window settings of the Uni_GUI shell (kept apart from the backend's settings.json)."""
+    return _ensure(config_dir() / "window", "window")
+
+
 def ui_lock_path() -> Path:
-    return state_dir() / "ui.lock"
-
-
-def ui_activation_path() -> Path:
-    """Loopback port used to raise an already-running UI instance."""
-    return state_dir() / "ui_activation.json"
+    return ui_config_dir() / "ui.lock"
 
 
 def backend_lock_path() -> Path:

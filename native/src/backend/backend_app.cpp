@@ -1,26 +1,14 @@
 #include "backend_app.h"
 
-#include <QAction>
 #include <QApplication>
-#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
-#include <QHBoxLayout>
 #include <QIcon>
-#include <QLabel>
 #include <QLockFile>
-#include <QMenu>
-#include <QPainter>
-#include <QPainterPath>
-#include <QPixmap>
-#include <QPointer>
 #include <QProcess>
 #include <QSystemTrayIcon>
 #include <QTimer>
-#include <QToolButton>
-#include <QVBoxLayout>
-#include <QWidgetAction>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -29,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <uniwindow/tray.h>
 
 #include "common/constants.h"
 #include "common/i18n.h"
@@ -55,12 +44,6 @@ namespace {
 std::atomic<int> g_signal{0};
 extern "C" void onSignal(int sig) { g_signal = sig; }
 
-const char* kMenuStyle =
-    "QMenu { background: #181D27; border: 1px solid #2E3647; border-radius: 12px; padding: 6px; }"
-    "QMenu::item { color: #F4F7FC; padding: 8px 18px; border-radius: 8px; margin: 1px 2px; }"
-    "QMenu::item:selected { background: #2A3345; }"
-    "QMenu::separator { height: 1px; background: #2A3242; margin: 5px 8px; }";
-
 void launchUi() {
 #ifdef _WIN32
     const QString exe = QStringLiteral("uni_audio_ui.exe");
@@ -82,169 +65,32 @@ QByteArray dataUrlBytes(const QString& url) {
     return QByteArray::fromBase64(url.mid(comma + 1).toLatin1());
 }
 
-QIcon glyphIcon(const QString& kind, int size = 22) {
-    QPixmap pix(size * 2, size * 2);
-    pix.fill(Qt::transparent);
-    QPainter p(&pix);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor("#F4F7FC"));
-    const double s = size * 2;
-    auto poly = [&](std::initializer_list<QPointF> pts) {
-        QPolygonF poly;
-        for (const QPointF& q : pts) poly << QPointF(q.x() * s, q.y() * s);
-        p.drawPolygon(poly);
-    };
-    if (kind == "play") poly({{0.30, 0.20}, {0.80, 0.50}, {0.30, 0.80}});
-    else if (kind == "pause") {
-        p.drawRoundedRect(QRectF(0.26 * s, 0.2 * s, 0.17 * s, 0.6 * s), 2, 2);
-        p.drawRoundedRect(QRectF(0.57 * s, 0.2 * s, 0.17 * s, 0.6 * s), 2, 2);
-    } else if (kind == "next") {
-        poly({{0.22, 0.24}, {0.60, 0.50}, {0.22, 0.76}});
-        p.drawRoundedRect(QRectF(0.66 * s, 0.24 * s, 0.11 * s, 0.52 * s), 2, 2);
-    } else if (kind == "prev") {
-        poly({{0.78, 0.24}, {0.40, 0.50}, {0.78, 0.76}});
-        p.drawRoundedRect(QRectF(0.23 * s, 0.24 * s, 0.11 * s, 0.52 * s), 2, 2);
-    }
-    p.end();
-    return QIcon(pix);
-}
-
-// Media card for the tray menu (flyout style): cover, title, artist, prev/play/next.
-class TrayCard : public QWidget {
-public:
-    TrayCard(std::function<void()> prev, std::function<void()> toggle, std::function<void()> next) {
-        setFixedWidth(272);
-        setStyleSheet("background: transparent;");
-        auto* root = new QVBoxLayout(this);
-        root->setContentsMargins(10, 8, 10, 6);
-        root->setSpacing(8);
-        auto* head = new QHBoxLayout;
-        head->setSpacing(10);
-        auto* texts = new QVBoxLayout;
-        texts->setSpacing(2);
-        m_app = new QLabel(kAppName);
-        m_app->setStyleSheet("color:#8A95A8; font-size:10px;");
-        m_title = new QLabel;
-        m_title->setStyleSheet("color:#F4F7FC; font-size:14px; font-weight:600;");
-        m_title->setWordWrap(true);
-        m_artist = new QLabel;
-        m_artist->setStyleSheet("color:#A9B3C4; font-size:12px;");
-        texts->addWidget(m_app);
-        texts->addWidget(m_title);
-        texts->addWidget(m_artist);
-        texts->addStretch(1);
-        head->addLayout(texts, 1);
-        m_cover = new QLabel;
-        m_cover->setFixedSize(64, 64);
-        head->addWidget(m_cover, 0, Qt::AlignTop);
-        root->addLayout(head);
-        auto* row = new QHBoxLayout;
-        row->setSpacing(10);
-        row->addStretch(1);
-        m_prev = button("prev", std::move(prev));
-        m_play = button("play", std::move(toggle));
-        m_next = button("next", std::move(next));
-        for (auto* b : {m_prev, m_play, m_next}) row->addWidget(b);
-        row->addStretch(1);
-        root->addLayout(row);
-        setCover({});
-    }
-    void setPlaying(bool playing) {
-        if (playing == m_playing) return;
-        m_playing = playing;
-        m_play->setIcon(glyphIcon(playing ? "pause" : "play"));
-    }
-    void setInfo(const QString& title, const QString& artist) {
-        m_title->setText(title);
-        m_artist->setText(artist);
-        m_artist->setVisible(!artist.isEmpty());
-    }
-    void setCover(const QString& dataUrl) {
-        if (m_coverSet && dataUrl == m_coverKey) return;
-        m_coverSet = true;
-        m_coverKey = dataUrl;
-        QPixmap pix;
-        const QByteArray bytes = dataUrlBytes(dataUrl);
-        if (!bytes.isEmpty()) pix.loadFromData(bytes);
-        const int side = 64;
-        const qreal dpr = std::max<qreal>(1.0, devicePixelRatioF());
-        const int px = qRound(side * dpr);
-        QPixmap out(px, px);
-        out.setDevicePixelRatio(dpr);
-        out.fill(Qt::transparent);
-        QPainter painter(&out);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        QPainterPath path;
-        path.addRoundedRect(QRectF(0, 0, side, side), 8, 8);
-        painter.setClipPath(path);
-        if (pix.isNull()) {
-            QPixmap mark(icons::appIconPath());
-            if (mark.isNull()) painter.fillRect(QRectF(0, 0, side, side), QColor("#141C29"));
-            else {
-                mark = mark.scaled(px, px, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                painter.drawPixmap(QRectF(0, 0, side, side), mark, QRectF(0, 0, px, px));
-            }
-        } else {
-            pix = pix.scaled(px, px, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-            painter.drawPixmap(QRectF(0, 0, side, side), pix,
-                               QRectF((pix.width() - px) / 2.0, (pix.height() - px) / 2.0, px, px));
-        }
-        painter.end();
-        m_cover->setPixmap(out);
-    }
-
-private:
-    QToolButton* button(const QString& kind, std::function<void()> slot) {
-        auto* b = new QToolButton;
-        b->setIcon(glyphIcon(kind));
-        b->setIconSize(QSize(22, 22));
-        b->setFixedSize(40, 32);
-        b->setCursor(Qt::PointingHandCursor);
-        b->setStyleSheet("QToolButton { background:#242B3A; border:none; border-radius:10px; }"
-                         "QToolButton:hover { background:#323C50; }"
-                         "QToolButton:pressed { background:#3B4760; }");
-        QObject::connect(b, &QToolButton::clicked, b, [slot = std::move(slot)] { slot(); });
-        return b;
-    }
-    QLabel *m_app, *m_title, *m_artist, *m_cover;
-    QToolButton *m_prev, *m_play, *m_next;
-    QString m_coverKey;
-    bool m_coverSet = false, m_playing = false;
-};
-
-class TrayController : public QObject {
+// Tray icon and menu of the backend, built with Uni_GUI (uni::Tray).
+class TrayController {
 public:
     TrayController(BackendController* ctl, std::function<void()> onQuit) : m_ctl(ctl) {
         m_lang = i18n::language();
-        m_tray = new QSystemTrayIcon(QIcon(icons::appIconPath()), this);
-        m_tray->setToolTip(kAppName);
-        m_menu = new QMenu;
-        m_menu->setStyleSheet(kMenuStyle);
-#ifdef _WIN32
-        m_menu->setWindowFlags(m_menu->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-        m_menu->setAttribute(Qt::WA_TranslucentBackground, true);
-#endif
-        m_card = new TrayCard([this] { guarded([this] { m_ctl->previous(); }); },
-                              [this] { guarded([this] { m_ctl->toggle(); }); },
-                              [this] { guarded([this] { m_ctl->next(false); }); });
-        auto* cardAction = new QWidgetAction(m_menu);
-        cardAction->setDefaultWidget(m_card);
-        m_menu->addAction(cardAction);
-        m_menu->addSeparator();
-        m_open = m_menu->addAction(QString(), [] { launchUi(); });
-        m_menu->addSeparator();
-        m_quit = m_menu->addAction(QString(), std::move(onQuit));
-        retranslate();
-        m_tray->setContextMenu(m_menu);
-        connect(m_tray, &QSystemTrayIcon::activated, this, [](QSystemTrayIcon::ActivationReason r) {
-            if (r == QSystemTrayIcon::Trigger || r == QSystemTrayIcon::DoubleClick) launchUi();
-        });
-        m_tray->show();
+        TrayOptions options;
+        options.icon = QIcon(icons::appIconPath());
+        options.appId = QStringLiteral("uni-audio");
+        options.onClick = [] { launchUi(); };   // the UI itself raises an already open window
+        m_tray = std::make_unique<Tray>(kAppName, options);
+        winshell::setProcessAppId();            // uni::Tray sets its own AppUserModelID
+
+        CardOptions card;
+        card.caption = kAppName;
+        card.cover = cover({});
+        card.buttons = {{"prev", [this] { guarded([this] { m_ctl->previous(); }); }, {}},
+                        {"play", [this] { guarded([this] { m_ctl->toggle(); }); }, {}},
+                        {"next", [this] { guarded([this] { m_ctl->next(false); }); }, {}}};
+        Menu& menu = m_tray->menu();
+        m_card = menu.card({}, {}, card);
+        menu.separator();
+        m_open = menu.action(tr("Открыть плеер"), [] { launchUi(); });
+        menu.separator();
+        m_quit = menu.action(tr("Выход"), std::move(onQuit));
         refresh();
     }
-    ~TrayController() override { delete m_menu; }
 
     void refresh() {
         if (m_lang != i18n::language()) { m_lang = i18n::language(); retranslate(); }
@@ -258,23 +104,38 @@ public:
                               : status == "ended" ? tr("Завершено")
                               : status == "error" ? tr("Ошибка") : status;
         const QString text = sum.title + "\n" + label;
+        CardUpdate update;
         if (text != m_lastText) {
             m_lastText = text;
-            m_card->setInfo(sum.title.isEmpty() ? tr("Ничего не играет") : sum.title, card.value("artist").toString());
-            m_tray->setToolTip(QString(kAppName) + "\n" + sum.title + "\n" + label);
+            update.title = sum.title.isEmpty() ? tr("Ничего не играет") : sum.title;
+            update.subtitle = card.value("artist").toString();
+            m_tray->setTooltip(QString(kAppName) + "\n" + sum.title + "\n" + label);
         }
         if (sum.playing != m_wasPlaying) {
             m_wasPlaying = sum.playing;
+            m_card->setButtonIcon(1, sum.playing ? "pause" : "play");
         }
-        m_card->setPlaying(sum.playing);
-        m_card->setCover(card.value("cover").toString());
-        m_tray->setVisible(m_shown);
+        const QString data = card.value("cover").toString();
+        if (!m_coverSet || data != m_coverKey) {
+            m_coverSet = true;
+            m_coverKey = data;
+            update.cover = cover(data);
+        }
+        m_card->update(update);
     }
-    void setShown(bool shown) { m_shown = shown; m_tray->setVisible(shown); }
-    bool isVisible() const { return m_tray->isVisible(); }
-    void hide() { m_tray->hide(); }
+    void setShown(bool shown) {
+        if (shown == m_shown) return;
+        m_shown = shown;
+        m_tray->setVisible(shown);
+    }
+    bool isVisible() const { return m_tray->shown(); }
+    void hide() { m_tray->close(); }
 
 private:
+    // Track cover (data URL), or the player mark when there is none.
+    static IconSource cover(const QString& dataUrl) {
+        return dataUrl.startsWith(QLatin1String("data:")) ? IconSource(dataUrl) : IconSource(icons::appIconPath());
+    }
     void guarded(const std::function<void()>& fn) {
         try { fn(); } catch (const std::exception& e) { qWarning().noquote() << "Tray action failed:" << e.what(); }
     }
@@ -283,13 +144,13 @@ private:
         m_quit->setText(tr("Выход"));
         m_lastText.clear();
     }
+
     BackendController* m_ctl;
-    QSystemTrayIcon* m_tray = nullptr;
-    QMenu* m_menu = nullptr;
-    TrayCard* m_card = nullptr;
-    QAction *m_open, *m_quit;
-    QString m_lang, m_lastText;
-    bool m_shown = true, m_wasPlaying = false;
+    std::unique_ptr<Tray> m_tray;
+    MenuCard* m_card = nullptr;
+    MenuAction *m_open = nullptr, *m_quit = nullptr;
+    QString m_lang, m_lastText, m_coverKey;
+    bool m_coverSet = false, m_shown = true, m_wasPlaying = false;
 };
 
 class BackendApplication : public QObject {

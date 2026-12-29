@@ -6,7 +6,6 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
-#include <QQuickWindow>
 #include <QStandardPaths>
 #include <QJSValue>
 #include <QUrl>
@@ -824,33 +823,6 @@ void UiBridge::launchBackend() {
 }
 
 void UiBridge::shutdownBackend() { send("shutdown"); }
-
-void UiBridge::closeWindow() {
-    if (m_window) m_window->close();
-}
-
-void UiBridge::minimizeWindow() {
-    if (m_window) m_window->showMinimized();
-}
-
-void UiBridge::startWindowMove() {
-    if (m_window) m_window->startSystemMove();
-}
-
-void UiBridge::startWindowResize(const QString& edges) {
-    if (!m_window) return;
-    Qt::Edges edge;
-    if (edges == "left") edge = Qt::LeftEdge;
-    else if (edges == "right") edge = Qt::RightEdge;
-    else if (edges == "top") edge = Qt::TopEdge;
-    else if (edges == "bottom") edge = Qt::BottomEdge;
-    else if (edges == "topLeft") edge = Qt::TopEdge | Qt::LeftEdge;
-    else if (edges == "topRight") edge = Qt::TopEdge | Qt::RightEdge;
-    else if (edges == "bottomLeft") edge = Qt::BottomEdge | Qt::LeftEdge;
-    else if (edges == "bottomRight") edge = Qt::BottomEdge | Qt::RightEdge;
-    else return;
-    m_window->startSystemResize(edge);
-}
 
 void UiBridge::shutdown() {
     m_timer.stop();

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import UniKit
 import "."
 
 // About: logo, name, version, author, links and a copyable e-mail.

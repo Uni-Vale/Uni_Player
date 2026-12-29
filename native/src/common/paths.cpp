@@ -120,8 +120,7 @@ QString settingsPath() { return configDir() + QStringLiteral("/settings.json"); 
 QString backendLogPath() { return logDir() + QStringLiteral("/backend.log"); }
 QString uiLogPath() { return logDir() + QStringLiteral("/ui.log"); }
 QString backendLockPath() { return stateDir() + QStringLiteral("/backend.lock"); }
-QString uiLockPath() { return stateDir() + QStringLiteral("/ui.lock"); }
-QString uiActivationPath() { return stateDir() + QStringLiteral("/ui_activation.json"); }
+QString uiConfigDir() { return ensure(configDir() + QStringLiteral("/window"), QStringLiteral("config")); }
 
 QString ipcName() {
     const QString o = envPath("UNI_AUDIO_IPC");

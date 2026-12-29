@@ -1,4 +1,5 @@
 import QtQuick
+import UniKit
 import QtQuick.Controls
 import "." 
 

@@ -6,7 +6,6 @@
 #pragma once
 #include <QJsonObject>
 #include <QObject>
-#include <QPointer>
 #include <QStringList>
 #include <QTimer>
 #include <QVariant>
@@ -15,8 +14,6 @@
 #include <deque>
 
 #include "queue_model.h"
-
-#include <QQuickWindow>
 
 namespace uni {
 
@@ -66,7 +63,6 @@ public:
     QString language() const { return m_language; }
     QVariantMap translations() const;
 
-    void attachWindow(QQuickWindow* window) { m_window = window; }
     void setGraphicsInfo(const QString& graphics, const QString& blur);
     // Files coming from the shell ("Open with", context menu) / a second UI instance.
     void queueOpenPaths(const QStringList& paths);
@@ -123,10 +119,6 @@ public:
     Q_INVOKABLE void clearError();
     Q_INVOKABLE void launchBackend();
     Q_INVOKABLE void shutdownBackend();
-    Q_INVOKABLE void closeWindow();
-    Q_INVOKABLE void minimizeWindow();
-    Q_INVOKABLE void startWindowMove();
-    Q_INVOKABLE void startWindowResize(const QString& edges);
 
 signals:
     void connectedChanged();
@@ -162,7 +154,6 @@ private:
 
     UiIpcClient* m_ipc;
     QueueModel m_queue;
-    QPointer<QQuickWindow> m_window;
     bool m_connected = false;
     int m_connectionEpoch = 0;
     QString m_cover;

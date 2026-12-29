@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import UniKit
 import "."
 
 // Track properties: file name always, title / artist / album when the

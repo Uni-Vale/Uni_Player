@@ -1,17 +1,11 @@
 // UI process entry point (port of ui/app.py main()).
-//
-// Order matters: logging, then the graphics bootstrap *before* QGuiApplication (the RHI backend
-// is read from the environment during Qt initialisation), then the QML application.
-#include <QGuiApplication>
-#include <QProcess>
-#include <QProcessEnvironment>
+#include <QCoreApplication>
 #include <QtGlobal>
 #include <cstdio>
 
 #include "common/constants.h"
 #include "common/log_setup.h"
 #include "common/paths.h"
-#include "graphics.h"
 #include "ui_app.h"
 
 int main(int argc, char** argv) {
@@ -34,25 +28,5 @@ int main(int argc, char** argv) {
     qInfo().noquote() << "Starting" << uni::kAppName << "UI" << uni::kAppVersion << "| pid"
                       << QCoreApplication::applicationPid();
 
-    const uni::ui::GraphicsSelection gfx = uni::ui::configureGraphics(args.gfx);
-
-    QGuiApplication app(argc, argv);
-    int code = 0;
-    int relaunch = 0;
-    {
-        uni::UiApplication ui(&app, args, gfx);
-        if (ui.shouldExit()) return ui.exitCode();
-        code = ui.run();
-        relaunch = ui.relaunchAttempt();
-    }  // cleanup() releases the lock before the next candidate starts
-    if (relaunch) {
-        QProcess p;
-        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert(QStringLiteral("UNI_AUDIO_GFX_ATTEMPT"), QString::number(relaunch));
-        p.setProgram(QCoreApplication::applicationFilePath());
-        p.setArguments(args.rawArgs);
-        p.setProcessEnvironment(env);
-        if (!p.startDetached()) qCritical() << "Could not relaunch the UI with the next renderer";
-    }
-    return code;
+    return uni::UiApplication(args).run(argc, argv);
 }

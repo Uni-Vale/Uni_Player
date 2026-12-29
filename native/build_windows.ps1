@@ -414,7 +414,9 @@ if (-not $NoDeploy) {
     $windeployqt = Join-Path $QtDir "bin\windeployqt.exe"
     # Both executables are deployed: the UI pulls in Quick/Controls/Effects, the backend pulls in
     # Widgets (tray icon).  --compiler-runtime keeps the MSVC runtime app-local.
+    $uniGuiQml = (Get-Content (Join-Path $BuildDir "uni_gui_qml_dir.txt") -Raw).Trim()
     & $windeployqt --release --no-translations --compiler-runtime --qmldir (Join-Path $RepoRoot "qml") `
+                   --qmldir $uniGuiQml `
                    --dir $DistDir (Join-Path $DistDir "uni_audio_ui.exe")
     if ($LASTEXITCODE -ne 0) { Fail "windeployqt failed for uni_audio_ui.exe (exit $LASTEXITCODE)" }
     & $windeployqt --release --no-translations --compiler-runtime `

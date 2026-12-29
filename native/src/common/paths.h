@@ -14,8 +14,7 @@ QString settingsPath();   // <configDir>/settings.json
 QString backendLogPath();
 QString uiLogPath();
 QString backendLockPath();  // QLockFile target
-QString uiLockPath();
-QString uiActivationPath(); // file that publishes the loopback TCP port of the running UI
+QString uiConfigDir();      // <configDir>/window: what the window shell (Uni_GUI) remembers
 
 // Name for QLocalServer/QLocalSocket (named pipe on Windows, unix socket on Linux).
 // Per-user unique; UNI_AUDIO_IPC overrides it (isolation of a second instance).

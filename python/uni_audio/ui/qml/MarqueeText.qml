@@ -1,4 +1,5 @@
 import QtQuick
+import UniKit
 import "."
 
 // One-line text that scrolls (back and forth) only when it does not fit.

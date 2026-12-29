@@ -4,99 +4,59 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Effects
 import Qt5Compat.GraphicalEffects
+import UniKit
 import "."
 
-Window {
+// Страница плеера внутри оболочки Uni_GUI.  Окно, фон, заголовок, изменение
+// размера, выбор файлов и "Вид окна" принадлежат оболочке (UniShell).
+Item {
     id: appWindow
-    width: 1180
-    height: 760
-    minimumWidth: 980
-    minimumHeight: 650
-    visible: false
-    color: "transparent"
-    flags: Qt.Window | Qt.FramelessWindowHint
-    title: "UNI Audio"
 
-    // Application settings come from the backend (persisted); glassOpacity is
-    // the live value while the slider is dragged.
+    // Application settings come from the backend (persisted).
     readonly property var appCfg: bridge.player.app
-    property real glassOpacity: 0.74
-    readonly property bool glassOn: appCfg.glass
-    readonly property real surfaceAlpha: glassOn ? glassOpacity : 1.0
-    readonly property bool inAppBlur: appCfg.blur && glassOn
-    readonly property bool aerogel: appCfg.ui_style === "aerogel"
-    // 0 = standard body, 1 = Aerogel body.  Cross-fades only if animations are
-    // on in the style being switched TO, over that style's transition time.
-    // Deliberately a plain property, not a binding: the backend replaces
-    // appCfg on every state push (~10 Hz), and a live binding would snap the
-    // value back on each push and cut the cross-fade short.
-    property real aeroMix: 0
-    Component.onCompleted: aeroMix = aerogel ? 1 : 0
-    NumberAnimation { id: aeroAnim; target: appWindow; property: "aeroMix"; easing.type: Easing.InOutCubic }
-    onAerogelChanged: {
-        var ms = 0;
-        if (appCfg.animations) {
-            var list = bridge.uiStyles;
-            for (var i = 0; i < list.length; i++)
-                if (list[i].id === appCfg.ui_style) ms = list[i].transition_ms;
-        }
-        aeroAnim.stop();
-        if (ms <= 0) { aeroMix = aerogel ? 1 : 0; return; }
-        aeroAnim.duration = ms;
-        aeroAnim.to = aerogel ? 1 : 0;
-        aeroAnim.restart();
-    }
     property bool playlistOpen: false
-    readonly property bool overlayOpen: settingsOpen || playlistOpen || browser.visible
-    readonly property bool anyModal: overlayOpen || cropDialog.visible || propsDialog.visible || aboutDialog.visible
-    Binding { target: Theme; property: "baseBlocked"; value: appWindow.anyModal }
+    readonly property bool settingsOpen: uni.settingsOpen
+    readonly property bool overlayOpen: settingsOpen || playlistOpen
+    readonly property bool dialogOpen: cropDialog.visible || propsDialog.visible || aboutDialog.visible
+    readonly property bool anyModal: overlayOpen || dialogOpen
     onAnyModalChanged: Theme.hintEpoch++
-                                        || cropDialog.visible || propsDialog.visible || aboutDialog.visible
     onOverlayOpenChanged: if (overlayOpen) coverMenu.close()
-    property bool settingsOpen: false
+    onPlaylistOpenChanged: { Theme.hintEpoch++; reportOverlay(); }
+    onDialogOpenChanged: reportOverlay()
+    function reportOverlay() { uni.overlayState(playlistOpen, dialogOpen); }
 
-    onSettingsOpenChanged: Theme.hintEpoch++
-    onPlaylistOpenChanged: Theme.hintEpoch++
-    onActiveChanged: Theme.hintEpoch++
+    Component.onCompleted: {
+        reportOverlay();
+        uni.setHeader(statusText);
+        uni.setStatus(String(statusColor));
+        uni.setCover(bridge.coverSource);
+        if (dialogs.openPlaylist) playlistOpen = true;
+    }
+    onStatusTextChanged: uni.setHeader(statusText)
+    onStatusColorChanged: uni.setStatus(String(statusColor))
+
+    Connections {
+        target: bridge
+        function onCoverChanged() { uni.setCover(bridge.coverSource); }
+    }
+    Connections {
+        target: uni
+        function onSettingsOpenChanged() { if (uni.settingsOpen) appWindow.playlistOpen = false; }
+        function onEscaped() { appWindow.playlistOpen = false; }
+    }
+    Connections {
+        target: dialogs
+        function onCropRequested(path) { cropDialog.show(path); }
+        function onAboutRequested() { aboutDialog.show(); }
+    }
 
     Binding { target: Tr; property: "lang"; value: bridge.language }
     Binding { target: Tr; property: "dict"; value: bridge.translations }
-    Binding { target: Theme; property: "animations"; value: appWindow.appCfg.animations }
-    Binding { target: Theme; property: "aeroMix"; value: appWindow.aeroMix }
-    Binding { target: Theme; property: "radiusWindow"; value: appWindow.appCfg.rounded ? 24 : 0 }
 
     // Compositors (tiling WMs) may force a window smaller than the layout's
     // minimum.  Instead of letting texts collapse onto each other, the whole
     // interface is scaled down uniformly to fit.
-    readonly property real uiFit: Math.max(0.4, Math.min(1, width / 980, height / 650))
-    Binding {
-        target: appWindow
-        property: "glassOpacity"
-        value: appWindow.appCfg.glass_opacity
-        when: !settingsPanel.draggingOpacity
-        restoreMode: Binding.RestoreNone
-    }
-
-    // Aerogel settings: follow the backend, except while a slider is dragged
-    // (then the live preview value is shown until the commit is echoed).
-    property real aeroHaze: 0.60
-    property real aeroScatter: 0.60
-    property real aeroWarmth: 0.50
-    property real aeroGrain: 0.50
-    property real aeroBlur: 0.75
-    property real aeroRim: 0.55
-    property real aeroShine: 0.6
-    property real aeroFlow: 0.5
-    property real aeroVeil: 0.5
-    Binding { target: appWindow; property: "aeroHaze"; value: appWindow.appCfg.aero_haze; when: settingsPanel.draggingKey !== "aero_haze"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroScatter"; value: appWindow.appCfg.aero_scatter; when: settingsPanel.draggingKey !== "aero_scatter"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroWarmth"; value: appWindow.appCfg.aero_warmth; when: settingsPanel.draggingKey !== "aero_warmth"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroGrain"; value: appWindow.appCfg.aero_grain; when: settingsPanel.draggingKey !== "aero_grain"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroBlur"; value: appWindow.appCfg.aero_blur; when: settingsPanel.draggingKey !== "aero_blur"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroRim"; value: appWindow.appCfg.aero_rim; when: settingsPanel.draggingKey !== "aero_rim"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroShine"; value: appWindow.appCfg.aero_shine; when: settingsPanel.draggingKey !== "aero_shine"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroFlow"; value: appWindow.appCfg.aero_flow; when: settingsPanel.draggingKey !== "aero_flow"; restoreMode: Binding.RestoreNone }
-    Binding { target: appWindow; property: "aeroVeil"; value: appWindow.appCfg.aero_veil; when: settingsPanel.draggingKey !== "aero_veil"; restoreMode: Binding.RestoreNone }
+    readonly property real uiFit: Math.max(0.4, Math.min(1, width / 980, height / 592))
 
     readonly property var player: bridge.player
     readonly property var track: player.track
@@ -171,343 +131,18 @@ Window {
         bridge.togglePlay();
     }
 
-    // ---- in-app file browser (replaces the native dialogs) -----------------
-    property string browseAction: ""
-    readonly property var audioFormats: [
-        { label: "MP3 320 kbps", ext: "mp3" },
-        { label: Tr.s("FLAC без потерь"), ext: "flac" },
-        { label: "WAV", ext: "wav" }
-    ]
-
-    function openPathList() { browseFiles(); }
-
-    function browseFiles() {
-        browseAction = "files";
-        browser.show({ mode: "files", kind: "audio", folder: bridge.lastDir("queue"), title: Tr.s("Открыть аудио или видео"), confirm: Tr.s("Открыть") });
-    }
-    function browseFolder() {
-        browseAction = "folder";
-        browser.show({ mode: "folder", folder: bridge.lastDir("queue"), title: Tr.s("Добавить папку с музыкой"), confirm: Tr.s("Выбрать эту папку") });
-    }
-    function browseExport() {
-        var suggestion = fs.fromUrl(bridge.exportSuggestion());
-        browseAction = "export";
-        browser.show({
-            mode: "save", kind: "audio", title: Tr.s("Сохранить трек с текущей скоростью и эффектами"),
-            folder: fs.dirname(suggestion), name: fs.basename(suggestion),
-            formats: audioFormats, confirm: Tr.s("Сохранить")
-        });
-    }
-    function browseCoverSave() {
-        var suggestion = fs.fromUrl(bridge.coverSuggestion());
-        browseAction = "coverSave";
-        browser.show({
-            mode: "save", kind: "image", title: Tr.s("Сохранить обложку"),
-            folder: fs.dirname(suggestion), name: fs.basename(suggestion), confirm: Tr.s("Сохранить")
-        });
-    }
-    function browseCoverPick() {
-        browseAction = "coverPick";
-        browser.show({ mode: "image", kind: "image", folder: bridge.lastDir("cover"), title: Tr.s("Выбрать обложку"), confirm: Tr.s("Выбрать") });
-    }
-
     Item {
         id: surface
-        TapHandler {
-            acceptedButtons: Qt.AllButtons
-            gesturePolicy: TapHandler.DragThreshold
-            grabPermissions: PointerHandler.ApprovesTakeOverByAnything
-            onPressedChanged: if (pressed) Theme.hintEpoch++
-        }
-
         width: appWindow.width / appWindow.uiFit
         height: appWindow.height / appWindow.uiFit
         scale: appWindow.uiFit
         transformOrigin: Item.TopLeft
         clip: true
 
-        // Top layer for hint plates: above every panel, never clipped by them.
-        Item {
-            id: hintLayer
-            anchors.fill: parent
-            z: 100000
-            enabled: false
-            Component.onCompleted: Theme.hintLayer = hintLayer
-        }
-
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.NoButton
             onWheel: function(wheel) { }
-        }
-
-        // One rounded mask for every full-window background layer.  Previously
-        // the glass base was rounded but the gradient overlays and the glow
-        // stayed square, which showed grey/unmasked corners above DWM acrylic.
-        Rectangle {
-            id: windowMask
-            anchors.fill: parent
-            radius: Theme.radiusWindow
-            color: "white"
-            visible: false
-            layer.enabled: true
-        }
-
-        Item {
-            id: backdrop
-            anchors.fill: parent
-            layer.enabled: true
-            layer.effect: OpacityMask {
-                maskSource: windowMask
-            }
-
-            Item {
-                id: standardLayers
-                anchors.fill: parent
-                opacity: 1.0 - appWindow.aeroMix
-                visible: opacity > 0.001
-
-                Rectangle {
-                    id: glassBase
-                    anchors.fill: parent
-                    radius: Theme.radiusWindow
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0.055, 0.072, 0.105, appWindow.surfaceAlpha) }
-                        GradientStop { position: 0.55; color: Qt.rgba(0.030, 0.040, 0.059, appWindow.surfaceAlpha) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0.022, 0.030, 0.046, appWindow.surfaceAlpha) }
-                    }
-                    border.width: 1
-                    border.color: "#2BFFFFFF"
-                }
-
-                Rectangle {
-                    id: bgMask
-                    anchors.fill: parent
-                    radius: Theme.radiusWindow
-                    visible: false
-                    layer.enabled: true
-                }
-
-                Image {
-                    id: bgArt
-                    anchors.fill: parent
-                    source: bridge.coverSource
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: true
-                    visible: false
-                }
-
-                MultiEffect {
-                    id: bgBlur
-                    anchors.fill: parent
-                    source: bgArt
-                    visible: appWindow.inAppBlur && bridge.coverSource.length > 0
-                    opacity: 0.34
-                    blurEnabled: true
-                    blur: 0.9
-                    blurMax: 64
-                    saturation: -0.25
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: bgMask
-                    }
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.radiusWindow
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0.02, 0.032, 0.055, 0.28) }
-                        GradientStop { position: 0.45; color: Qt.rgba(0.02, 0.029, 0.047, 0.55) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0.012, 0.019, 0.031, 0.84) }
-                    }
-                }
-
-                // A very soft highlight in the upper-right corner; static, cheap.
-                Rectangle {
-                    width: 520
-                    height: 320
-                    x: parent.width - width * 0.45
-                    y: -height * 0.55
-                    radius: width / 2
-                    rotation: -18
-                    color: Qt.rgba(1.0, 0.70, 0.36, 0.035)
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.radiusWindow
-                    color: "transparent"
-                    border.width: 1
-                    border.color: "#30FFFFFF"
-                }
-            }
-
-            AerogelBackdrop {
-                id: aerogelLayer
-                anchors.fill: parent
-                opacity: appWindow.aeroMix
-                visible: opacity > 0.001
-                density: appWindow.glassOpacity
-                haze: appWindow.aeroHaze
-                scatter: appWindow.aeroScatter
-                warmth: appWindow.aeroWarmth
-                grainAmount: appWindow.aeroGrain
-                blurAmount: appWindow.aeroBlur
-                rim: appWindow.aeroRim
-                shine: appWindow.aeroShine
-                flow: appWindow.aeroFlow
-                veil: appWindow.aeroVeil
-                cover: bridge.coverSource
-                grain: bridge.grainSource
-                animated: appCfg.animations && appWindow.visible && appWindow.visibility !== Window.Minimized
-                cornerRadius: Theme.radiusWindow
-            }
-        }
-
-        // ------------------------------------------------------------------
-        // Top bar
-        // ------------------------------------------------------------------
-        Item {
-            id: topBar
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 58
-
-            MouseArea {
-                id: dragArea
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton
-                onPressed: bridge.startWindowMove()
-            }
-
-            Row {
-                anchors.left: parent.left
-                anchors.leftMargin: 22
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 10
-
-                Rectangle {
-                    width: 30
-                    height: 30
-                    radius: 9
-                    color: "#141C29"
-                    border.width: 1
-                    border.color: "#2BFFFFFF"
-
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: 2
-                        Repeater {
-                            model: [10, 17, 13, 19, 8]
-                            Rectangle {
-                                width: 2
-                                height: modelData
-                                radius: 1
-                                color: Theme.accent
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                    }
-                }
-
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: -1
-                    Text {
-                        text: "UNI AUDIO"
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 2.0
-                    }
-                    Text {
-                        text: "lightweight player"
-                        color: Theme.textMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 9
-                        font.letterSpacing: 0.8
-                    }
-                }
-
-                Rectangle {
-                    width: 1
-                    height: 18
-                    color: "#20FFFFFF"
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                Rectangle {
-                    width: 7
-                    height: 7
-                    radius: 4
-                    color: appWindow.statusColor
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: appWindow.statusText
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 10
-                    font.letterSpacing: 0.4
-                }
-            }
-
-            Row {
-                anchors.right: parent.right
-                anchors.rightMargin: 16
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-
-                MiniButton {
-                    icon: "plus"
-                    toolTip: Tr.s("Открыть файлы (Ctrl+O)")
-                    hintBelow: true
-                    onClicked: appWindow.browseFiles()
-                }
-                MiniButton {
-                    icon: "folder"
-                    toolTip: Tr.s("Добавить папку")
-                    hintBelow: true
-                    onClicked: appWindow.browseFolder()
-                }
-                Item { width: 6; height: 1 }
-                MiniButton {
-                    icon: "download"
-                    toolTip: Tr.s("Сохранить трек с текущей скоростью и эффектами…")
-                    hintBelow: true
-                    enabled: bridge.connected && appWindow.hasTrack && bridge.exportInfo.state !== "running"
-                    onClicked: {
-                        appWindow.browseExport();
-                    }
-                }
-                MiniButton {
-                    icon: "settings"
-                    toolTip: Tr.s("Настройки")
-                    active: appWindow.settingsOpen
-                    hintBelow: true
-                    hintAlign: "right"
-                    onClicked: { appWindow.playlistOpen = false; appWindow.settingsOpen = !appWindow.settingsOpen; }
-                }
-                MiniButton {
-                    icon: "minimize"
-                    toolTip: Tr.s("Свернуть")
-                    hintBelow: true
-                    hintAlign: "right"
-                    onClicked: bridge.minimizeWindow()
-                }
-                MiniButton {
-                    icon: "close"
-                    toolTip: Tr.s("Закрыть UI (воспроизведение продолжится)")
-                    hintBelow: true
-                    hintAlign: "right"
-                    onClicked: bridge.closeWindow()
-                }
-            }
         }
 
         // ------------------------------------------------------------------
@@ -517,7 +152,7 @@ Window {
             id: content
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: topBar.bottom
+            anchors.top: parent.top
             anchors.bottom: bottomBar.top
             anchors.leftMargin: 30
             anchors.rightMargin: 30
@@ -647,7 +282,7 @@ Window {
                         acceptedButtons: Qt.RightButton
                         enabled: !appWindow.overlayOpen
                         onClicked: function(mouse) {
-                            var pt = coverCard.mapToItem(surface, mouse.x, mouse.y);
+                            var pt = coverCard.mapToItem(overlaySurface, mouse.x, mouse.y);
                             coverMenu.openAt(pt.x, pt.y);
                         }
                     }
@@ -1269,7 +904,7 @@ Window {
                     icon: "queue"
                     active: appWindow.playlistOpen
                     toolTip: Tr.s("Очередь")
-                    onClicked: { appWindow.settingsOpen = false; appWindow.playlistOpen = !appWindow.playlistOpen; }
+                    onClicked: { uni.openSettings(false); appWindow.playlistOpen = !appWindow.playlistOpen; }
                 }
 
                 Row {
@@ -1347,8 +982,8 @@ Window {
                         parent: Overlay.overlay
                         property point anchorPt: Qt.point(0, 0)
                         onAboutToShow: anchorPt = deviceLabel.mapToItem(Overlay.overlay, deviceLabel.width / 2, 0)
-                        width: Math.min(340, appWindow.width - 32)
-                        x: Math.max(16, Math.min(appWindow.width - width - 16, anchorPt.x - width / 2))
+                        width: Math.min(340, Overlay.overlay.width - 32)
+                        x: Math.max(16, Math.min(Overlay.overlay.width - width - 16, anchorPt.x - width / 2))
                         y: anchorPt.y - height - 12
                         padding: 6
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -1422,6 +1057,24 @@ Window {
             }
         }
 
+    }
+
+    // ------------------------------------------------------------------
+    // Everything above the title bar lives in the shell's overlay layer.
+    // ------------------------------------------------------------------
+    Item {
+        id: overlayRoot
+        parent: Theme.overlayLayer
+        anchors.fill: parent
+
+    Item {
+        id: overlaySurface
+        width: overlayRoot.width / appWindow.uiFit
+        height: overlayRoot.height / appWindow.uiFit
+        scale: appWindow.uiFit
+        transformOrigin: Item.TopLeft
+        clip: true
+
         // ------------------------------------------------------------------
         // Disconnected banner
         // ------------------------------------------------------------------
@@ -1432,8 +1085,8 @@ Window {
             // an error; do not flash the offline banner during normal startup.
             visible: !bridge.connected && !bridge.backendStarting
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: topBar.bottom
-            anchors.topMargin: 6
+            anchors.top: parent.top
+            anchors.topMargin: 64
             width: Math.min(720, parent.width - 80)
             height: 52
             radius: 14
@@ -1510,8 +1163,8 @@ Window {
             z: 200
             visible: bridge.errorText.length > 0
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: topBar.bottom
-            anchors.topMargin: bridge.connected ? 6 : 64
+            anchors.top: parent.top
+            anchors.topMargin: 58 + (bridge.connected ? 6 : 64)
             width: Math.min(760, parent.width - 100)
             // Keep enough room for the 28 px close control plus vertical padding.
             height: Math.max(44, errorText.implicitHeight + 16)
@@ -1586,8 +1239,8 @@ Window {
             readonly property bool exporting: bridge.exportInfo.state === "running"
             visible: exporting || bridge.noticeText.length > 0
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: topBar.bottom
-            anchors.topMargin: (errorToast.visible ? errorToast.height + 12 : 6)
+            anchors.top: parent.top
+            anchors.topMargin: 58 + (errorToast.visible ? errorToast.height + 12 : 6)
             width: Math.min(520, parent.width - 100)
             height: exporting ? 64 : 46
             radius: 12
@@ -1701,8 +1354,8 @@ Window {
             readonly property bool restorable: appWindow.track && appWindow.track.cover_restorable ? true : false
 
             function openAt(px, py) {
-                x = Math.max(8, Math.min(surface.width - width - 8, px));
-                y = Math.max(8, Math.min(surface.height - height - 8, py));
+                x = Math.max(8, Math.min(overlaySurface.width - width - 8, px));
+                y = Math.max(8, Math.min(overlaySurface.height - height - 8, py));
                 visible = true;
                 coverMenuShade.visible = true;
                 opacity = 1;
@@ -1776,9 +1429,9 @@ Window {
                             onClicked: {
                                 coverMenu.close();
                                 if (modelData.act === "export") {
-                                    appWindow.browseCoverSave();
+                                    dialogs.browseCoverSave();
                                 } else if (modelData.act === "pick") {
-                                    appWindow.browseCoverPick();
+                                    dialogs.browseCoverPick();
                                 } else if (modelData.act === "remove") {
                                     bridge.removeCover();
                                 } else if (modelData.act === "reset") {
@@ -1821,8 +1474,8 @@ Window {
             anchors.bottom: parent.bottom
             anchors.topMargin: 14
             anchors.bottomMargin: 14
-            x: appWindow.playlistOpen ? surface.width - width - 14 : surface.width + 24
-            visible: x < surface.width + 24
+            x: appWindow.playlistOpen ? overlaySurface.width - width - 14 : overlaySurface.width + 24
+            visible: x < overlaySurface.width + 24
             Behavior on x { NumberAnimation { duration: Theme.animations ? 200 : 0; easing.type: Easing.OutCubic } }
 
             onCloseRequested: appWindow.playlistOpen = false
@@ -1832,171 +1485,27 @@ Window {
             }
         }
 
-        // ------------------------------------------------------------------
-        // Settings drawer
-        // ------------------------------------------------------------------
-        Rectangle {
-            id: settingsShade
-            z: 90
+        CropDialog {
+            id: cropDialog
             anchors.fill: parent
-            visible: appWindow.settingsOpen
-            radius: Theme.radiusWindow
-            color: "#66060A11"
-            opacity: appWindow.settingsOpen ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.animations ? 160 : 0 } }
-
-            MouseArea {
-                anchors.fill: parent
-                hoverEnabled: true
-                acceptedButtons: Qt.AllButtons
-                onClicked: appWindow.settingsOpen = false
-            }
+            onVisibleChanged: Theme.hintEpoch++
+            onAccepted: function (path, crop) { bridge.setCoverCropped(path, crop); }
         }
 
-        SettingsPanel {
-            id: settingsPanel
-            z: 100
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.topMargin: 14
-            anchors.bottomMargin: 14
-            x: appWindow.settingsOpen ? surface.width - width - 14 : surface.width + 24
-            visible: x < surface.width + 24
-            Behavior on x { NumberAnimation { duration: Theme.animations ? 200 : 0; easing.type: Easing.OutCubic } }
-            onCloseRequested: appWindow.settingsOpen = false
-            onAboutRequested: aboutDialog.show()
-            onGlassPreview: function(value) { appWindow.glassOpacity = value; }
-            onStylePreview: function(key, value) {
-                if (key === "aero_haze") appWindow.aeroHaze = value;
-                else if (key === "aero_scatter") appWindow.aeroScatter = value;
-                else if (key === "aero_warmth") appWindow.aeroWarmth = value;
-                else if (key === "aero_grain") appWindow.aeroGrain = value;
-                else if (key === "aero_blur") appWindow.aeroBlur = value;
-                else if (key === "aero_rim") appWindow.aeroRim = value;
-                else if (key === "aero_shine") appWindow.aeroShine = value;
-                else if (key === "aero_flow") appWindow.aeroFlow = value;
-                else if (key === "aero_veil") appWindow.aeroVeil = value;
-            }
-        }
-
-        // ------------------------------------------------------------------
-        // Drag & drop
-        // ------------------------------------------------------------------
-        DropArea {
-            id: dropArea
+        PropsDialog {
+            id: propsDialog
+            objectName: "propsDlg"
             anchors.fill: parent
-            z: 40
-
-            onEntered: function(drag) {
-                if (drag.hasUrls) dropOverlay.visible = true;
-            }
-            onExited: dropOverlay.visible = false
-            onDropped: function(drop) {
-                dropOverlay.visible = false;
-                if (drop.hasUrls) {
-                    var dropped = [];
-                    for (var i = 0; i < drop.urls.length; ++i) dropped.push(drop.urls[i].toString());
-                    bridge.openPaths(dropped);
-                }
-            }
+            onVisibleChanged: Theme.hintEpoch++
+            onAccepted: function (filename, title, artist, album) { bridge.editTrack(filename, title, artist, album); }
         }
 
-        Rectangle {
-            id: dropOverlay
-            z: 41
+        AboutDialog {
+            id: aboutDialog
             anchors.fill: parent
-            visible: false
-            color: "#D90A0F18"
-            radius: Theme.radiusLarge
-            border.width: 2
-            border.color: "#80FFB45E"
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: 18
-                radius: Theme.radiusLarge - 8
-                color: "transparent"
-                border.width: 1
-                border.color: "#40FFB45E"
-            }
-
-            Column {
-                anchors.centerIn: parent
-                spacing: 14
-                IconGlyph {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 54
-                    height: 54
-                    name: "folder"
-                    color: Theme.accent
-                    lineWidth: 1.4
-                }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: Tr.s("Отпустите, чтобы играть")
-                    color: Theme.textPrimary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 22
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: Tr.s("Файлы и папки · аудио и видео (только звуковая дорожка)")
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                }
-            }
+            onVisibleChanged: Theme.hintEpoch++
         }
-
-        // ------------------------------------------------------------------
-        // Resize handles (frameless window)
-        // ------------------------------------------------------------------
-        MouseArea {
-            z: 500
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 5
-            cursorShape: Qt.SizeHorCursor
-            onPressed: bridge.startWindowResize("right")
-        }
-        MouseArea {
-            z: 500
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: 5
-            cursorShape: Qt.SizeHorCursor
-            onPressed: bridge.startWindowResize("left")
-        }
-        MouseArea {
-            z: 500
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 5
-            cursorShape: Qt.SizeVerCursor
-            onPressed: bridge.startWindowResize("bottom")
-        }
-        MouseArea {
-            z: 501
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            width: 14
-            height: 14
-            cursorShape: Qt.SizeFDiagCursor
-            onPressed: bridge.startWindowResize("bottomRight")
-        }
-        MouseArea {
-            z: 501
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            width: 14
-            height: 14
-            cursorShape: Qt.SizeBDiagCursor
-            onPressed: bridge.startWindowResize("bottomLeft")
-        }
+    }
     }
 
     // ------------------------------------------------------------------
@@ -2020,56 +1529,11 @@ Window {
     Shortcut {
         sequence: "Ctrl+O"
         context: Qt.WindowShortcut
-        onActivated: appWindow.browseFiles()
+        onActivated: dialogs.browseFiles()
     }
     Shortcut {
         sequence: "Ctrl+Shift+O"
         context: Qt.WindowShortcut
-        onActivated: appWindow.browseFolder()
+        onActivated: dialogs.browseFolder()
     }
-    Shortcut {
-        sequence: "Escape"
-        context: Qt.WindowShortcut
-        enabled: !browser.visible && !cropDialog.visible && !propsDialog.visible && !aboutDialog.visible
-        onActivated: { appWindow.playlistOpen = false; appWindow.settingsOpen = false; }
-    }
-
-    BrowserDialog {
-        id: browser
-        objectName: "browserDlg"
-        onVisibleChanged: Theme.hintEpoch++
-        anchors.fill: parent
-        onAccepted: function (paths, ext) {
-            if (appWindow.browseAction === "files" || appWindow.browseAction === "folder")
-                bridge.openPaths(paths);
-            else if (appWindow.browseAction === "export")
-                bridge.exportAudio(paths[0], ext);
-            else if (appWindow.browseAction === "coverSave")
-                bridge.exportCover(paths[0]);
-            else if (appWindow.browseAction === "coverPick")
-                cropDialog.show(paths[0]);
-        }
-    }
-
-    CropDialog {
-        id: cropDialog
-        anchors.fill: parent
-        onVisibleChanged: Theme.hintEpoch++
-        onAccepted: function (path, crop) { bridge.setCoverCropped(path, crop); }
-    }
-
-    PropsDialog {
-        id: propsDialog
-        objectName: "propsDlg"
-        anchors.fill: parent
-        onVisibleChanged: Theme.hintEpoch++
-        onAccepted: function (filename, title, artist, album) { bridge.editTrack(filename, title, artist, album); }
-    }
-
-    AboutDialog {
-        id: aboutDialog
-        anchors.fill: parent
-        onVisibleChanged: Theme.hintEpoch++
-    }
-
 }

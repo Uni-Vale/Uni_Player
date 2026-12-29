@@ -22,4 +22,8 @@ HTTP-трансляция, медиа-кнопки, трей.
 `cmake -DUNI_BUILD_TESTS=ON ...` → `uni_tests` (протокол, настройки, лимитер, декодер, медиа, контроллер/IPC).
 
 Структура: `src/common` (протокол, настройки, i18n, пути), `src/backend` (audio, media, controller, IPC, трей, media keys),
-`src/ui` (мост QML, IPC-клиент, графика, эффекты окна), `qml/`. Подробности отличий от Python — в `PORTING_NOTES.md`.
+`src/ui` (мост QML, IPC-клиент, диалоги, связка с оболочкой), `qml/`.
+
+Окно, фон, настройки, выбор файлов, выбор рендера и трей берутся из [Uni_GUI](https://github.com/Uni-Vale/Uni_GUI).
+CMake использует копию рядом с репозиторием (`../../Uni_GUI`) или скачивает её с GitHub (нужен git);
+свой путь: `-DUNI_GUI_DIR=...`. Подробности отличий от Python — в `PORTING_NOTES.md`.

@@ -26,7 +26,6 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtQuick import QQuickWindow
 
 from ..constants import DEFAULT_FADE_MS, DEFAULT_SPEED, DEFAULT_VOLUME, MAX_FADE_MS
 from ..i18n import get_language, normalize as _norm_lang, set_language, tr, translations
@@ -128,7 +127,6 @@ class UiBridge(QObject):
         super().__init__(parent)
         self.ipc = ipc
         self.queue_model = QueueModel()
-        self._window: QQuickWindow | None = None
         self._connected = False
         self._connection_epoch = 0
         self._cover = ""
@@ -253,9 +251,6 @@ class UiBridge(QObject):
     @Property(bool, notify=backendStartingChanged)
     def backendStarting(self) -> bool:
         return self._backend_starting
-
-    def attach_window(self, window: QQuickWindow) -> None:
-        self._window = window
 
     def set_graphics_info(self, graphics: str, blur: str) -> None:
         self._graphics_info = graphics
@@ -957,46 +952,6 @@ class UiBridge(QObject):
     @Slot()
     def shutdownBackend(self) -> None:
         self.ipc.send_command("shutdown")
-
-    @Slot()
-    def closeWindow(self) -> None:
-        if self._window is not None:
-            self._window.close()
-
-    @Slot()
-    def minimizeWindow(self) -> None:
-        if self._window is not None:
-            self._window.showMinimized()
-
-    @Slot()
-    def startWindowMove(self) -> None:
-        if self._window is not None:
-            try:
-                self._window.startSystemMove()
-            except Exception:
-                log.debug("startSystemMove is not supported", exc_info=True)
-
-    @Slot(str)
-    def startWindowResize(self, edges: str) -> None:
-        if self._window is None:
-            return
-        edge_map = {
-            "left": Qt.Edge.LeftEdge,
-            "right": Qt.Edge.RightEdge,
-            "top": Qt.Edge.TopEdge,
-            "bottom": Qt.Edge.BottomEdge,
-            "topLeft": Qt.Edge.TopEdge | Qt.Edge.LeftEdge,
-            "topRight": Qt.Edge.TopEdge | Qt.Edge.RightEdge,
-            "bottomLeft": Qt.Edge.BottomEdge | Qt.Edge.LeftEdge,
-            "bottomRight": Qt.Edge.BottomEdge | Qt.Edge.RightEdge,
-        }
-        edge = edge_map.get(edges)
-        if edge is None:
-            return
-        try:
-            self._window.startSystemResize(edge)
-        except Exception:
-            log.debug("startSystemResize is not supported", exc_info=True)
 
     def shutdown(self) -> None:
         self._timer.stop()

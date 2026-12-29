@@ -1,20 +1,15 @@
 file(GLOB UI_SRC CONFIGURE_DEPENDS *.cpp *.h)
 list(FILTER UI_SRC EXCLUDE REGEX "/main\\.cpp$")
-if(WIN32)
-  list(FILTER UI_SRC EXCLUDE REGEX "_linux\\.cpp$")
-else()
-  list(FILTER UI_SRC EXCLUDE REGEX "_win\\.cpp$")
-endif()
 
-# QML files are embedded as resources (qrc:/qml/...). qmldir lives next to them (singletons Theme, Tr).
+# QML files are embedded as resources (qrc:/qml/...). qmldir lives next to them (singleton Tr).
 file(GLOB QML_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/qml/*.qml ${CMAKE_SOURCE_DIR}/qml/qmldir)
 qt_add_resources(UI_QML_RC qml_resources.qrc)
 
 add_library(uni_ui_core STATIC ${UI_SRC})
 target_include_directories(uni_ui_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(uni_ui_core PUBLIC uni_common uni_backend_core Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Quick Qt6::Qml Qt6::QuickControls2)
+target_link_libraries(uni_ui_core PUBLIC uni_common uni_backend_core uniwindow::window Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Quick Qt6::Qml Qt6::QuickControls2)
 if(WIN32)
-  target_link_libraries(uni_ui_core PUBLIC dwmapi dxgi shell32 user32 gdi32 ole32 advapi32)
+  target_link_libraries(uni_ui_core PUBLIC shell32 user32 ole32 advapi32)
 endif()
 
 set(_ui_rc "")

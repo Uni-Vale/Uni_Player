@@ -1,7 +1,7 @@
 """Backend process entry point and system tray integration.
 
 The backend is intentionally usable without any window.  A QCoreApplication is
-used in ``--no-tray``/headless mode; otherwise a QSystemTrayIcon keeps the app
+used in ``--no-tray``/headless mode; otherwise a Uni_GUI tray icon keeps the app
 alive while the UI process comes and goes.
 """
 
@@ -18,12 +18,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QCoreApplication, QLockFile, QObject, QProcess, QTimer, Qt
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPainterPath, QPixmap, QPolygonF
-from PySide6.QtCore import QPointF, QRectF, QSize
-from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMenu, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget, QWidgetAction,
-)
+from PySide6.QtCore import QCoreApplication, QLockFile, QObject, QProcess, QTimer
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from .. import __version__
 from ..constants import APP_NAME
@@ -104,209 +100,46 @@ def _log_startup_banner(app) -> None:
     )
 
 
-_MENU_STYLE = """
-QMenu { background: #181D27; border: 1px solid #2E3647; border-radius: 12px; padding: 6px; }
-QMenu::item { color: #F4F7FC; padding: 8px 18px; border-radius: 8px; margin: 1px 2px; }
-QMenu::item:selected { background: #2A3345; }
-QMenu::separator { height: 1px; background: #2A3242; margin: 5px 8px; }
-"""
-
-
-def _glyph_icon(kind: str, size: int = 22) -> QIcon:
-    pix = QPixmap(size * 2, size * 2)
-    pix.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pix)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#F4F7FC"))
-    s = size * 2
-
-    def poly(points):
-        p.drawPolygon(QPolygonF([QPointF(x * s, y * s) for x, y in points]))
-
-    if kind == "play":
-        poly([(0.30, 0.20), (0.80, 0.50), (0.30, 0.80)])
-    elif kind == "pause":
-        p.drawRoundedRect(QRectF(0.26 * s, 0.2 * s, 0.17 * s, 0.6 * s), 2, 2)
-        p.drawRoundedRect(QRectF(0.57 * s, 0.2 * s, 0.17 * s, 0.6 * s), 2, 2)
-    elif kind == "next":
-        poly([(0.22, 0.24), (0.60, 0.50), (0.22, 0.76)])
-        p.drawRoundedRect(QRectF(0.66 * s, 0.24 * s, 0.11 * s, 0.52 * s), 2, 2)
-    elif kind == "prev":
-        poly([(0.78, 0.24), (0.40, 0.50), (0.78, 0.76)])
-        p.drawRoundedRect(QRectF(0.23 * s, 0.24 * s, 0.11 * s, 0.52 * s), 2, 2)
-    p.end()
-    return QIcon(pix)
-
-
-class TrayCard(QWidget):
-    """Media card for the tray menu, in the style of the Windows flyout."""
-
-    def __init__(self, on_prev, on_toggle, on_next) -> None:
-        super().__init__()
-        self.setFixedWidth(272)
-        self.setStyleSheet("background: transparent;")
-        self._cover_key = None
-        root = QVBoxLayout(self)
-        root.setContentsMargins(10, 8, 10, 6)
-        root.setSpacing(8)
-
-        head = QHBoxLayout()
-        head.setSpacing(10)
-        texts = QVBoxLayout()
-        texts.setSpacing(2)
-        self.app_label = QLabel(APP_NAME)
-        self.app_label.setStyleSheet("color:#8A95A8; font-size:10px;")
-        self.title = QLabel("")
-        self.title.setStyleSheet("color:#F4F7FC; font-size:14px; font-weight:600;")
-        self.title.setWordWrap(True)
-        self.artist = QLabel("")
-        self.artist.setStyleSheet("color:#A9B3C4; font-size:12px;")
-        texts.addWidget(self.app_label)
-        texts.addWidget(self.title)
-        texts.addWidget(self.artist)
-        texts.addStretch(1)
-        head.addLayout(texts, 1)
-        self.cover = QLabel()
-        self.cover.setFixedSize(64, 64)
-        head.addWidget(self.cover, 0, Qt.AlignmentFlag.AlignTop)
-        root.addLayout(head)
-
-        row = QHBoxLayout()
-        row.setSpacing(10)
-        row.addStretch(1)
-        self.btn_prev = self._button("prev", on_prev)
-        self.btn_play = self._button("play", on_toggle)
-        self.btn_next = self._button("next", on_next)
-        for b in (self.btn_prev, self.btn_play, self.btn_next):
-            row.addWidget(b)
-        row.addStretch(1)
-        root.addLayout(row)
-        self.set_cover("")
-
-    def _button(self, kind: str, slot) -> QToolButton:
-        b = QToolButton()
-        b.setIcon(_glyph_icon(kind))
-        b.setIconSize(QSize(22, 22))
-        b.setFixedSize(40, 32)
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.setStyleSheet(
-            "QToolButton { background:#242B3A; border:none; border-radius:10px; }"
-            "QToolButton:hover { background:#323C50; }"
-            "QToolButton:pressed { background:#3B4760; }"
-        )
-        b.clicked.connect(lambda _=False: slot())
-        return b
-
-    def set_playing(self, playing: bool) -> None:
-        self.btn_play.setIcon(_glyph_icon("pause" if playing else "play"))
-
-    def set_info(self, title: str, artist: str) -> None:
-        self.title.setText(title)
-        self.artist.setText(artist)
-        self.artist.setVisible(bool(artist))
-
-    def set_cover(self, data_url: str) -> None:
-        if data_url == self._cover_key:
-            return
-        self._cover_key = data_url
-        pix = QPixmap()
-        if data_url.startswith("data:") and "," in data_url:
-            import base64
-
-            try:
-                pix.loadFromData(base64.b64decode(data_url.split(",", 1)[1]))
-            except Exception:
-                pix = QPixmap()
-        side = 64
-        dpr = 1.0
-        try:
-            screens = QApplication.screens()
-            dpr = max([s.devicePixelRatio() for s in screens] + [self.devicePixelRatioF(), 1.0])
-        except Exception:
-            pass
-        px = int(round(side * dpr))
-        out = QPixmap(px, px)
-        out.setDevicePixelRatio(dpr)
-        out.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(out)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 0, side, side), 8, 8)
-        painter.setClipPath(path)
-        if pix.isNull():
-            # The player mark is already a rounded tile: fill the whole cover
-            # box with it, scaled from the large source (no 64px bitmap upscale).
-            mark = QPixmap()
-            try:
-                from ..icons import app_icon_path
-
-                mark = QPixmap(str(app_icon_path()))
-            except Exception:
-                mark = QPixmap()
-            if mark.isNull():
-                painter.fillRect(QRectF(0, 0, side, side), QColor("#141C29"))
-            else:
-                mark = mark.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatio,
-                                   Qt.TransformationMode.SmoothTransformation)
-                mark.setDevicePixelRatio(dpr)
-                painter.drawPixmap(QRectF(0, 0, side, side), mark, QRectF(0, 0, px, px))
-        else:
-            pix = pix.scaled(px, px, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                             Qt.TransformationMode.SmoothTransformation)
-            painter.drawPixmap(QRectF(0, 0, side, side), pix,
-                               QRectF((pix.width() - px) / 2, (pix.height() - px) / 2, px, px))
-        painter.end()
-        self.cover.setPixmap(out)
-
-
 class TrayController(QObject):
+    """Tray icon and menu of the backend, built with Uni_GUI (``uniwindow.Tray``)."""
+
     def __init__(self, controller: BackendController, ipc: IpcServerThread, on_quit) -> None:
         super().__init__()
+        from uniwindow.tray import Tray      # widgets are not needed in --no-tray mode
+
         self.controller = controller
         self.ipc = ipc
-        self._on_quit = on_quit
         self._last_text = ""
         self._lang = get_language()
         self._shown = True
+        self._playing: bool | None = None
 
-        self.tray = QSystemTrayIcon(system_tray_icon() or QIcon())
-        self.tray.setToolTip(APP_NAME)
-        menu = QMenu()
-        self.menu = menu
-        menu.setStyleSheet(_MENU_STYLE)
-        if sys.platform == "win32":
-            menu.setWindowFlags(menu.windowFlags() | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
-            menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-
-        self.card = TrayCard(
-            self.controller.previous,
-            self._toggle,
-            lambda: self.controller.next(auto=False),
+        # A click opens the player; the UI itself raises an already open window.
+        self.tray = Tray(APP_NAME, icon=system_tray_icon(), app_id="uni-audio", on_click=_launch_ui)
+        set_process_app_id()                 # Tray() sets its own AppUserModelID
+        self.card = self.tray.menu.card(
+            caption=APP_NAME,
+            cover=self._cover(""),
+            buttons=[("prev", controller.previous), ("play", self._toggle),
+                     ("next", lambda: controller.next(auto=False))],
         )
-        card_action = QWidgetAction(menu)
-        card_action.setDefaultWidget(self.card)
-        menu.addAction(card_action)
-        menu.addSeparator()
-
-        open_action = self.open_action = QAction(tr("Открыть плеер"), menu)
-        open_action.triggered.connect(_launch_ui)
-        menu.addAction(open_action)
-        menu.addSeparator()
-
-        quit_action = self.quit_action = QAction(tr("Выход"), menu)
-        quit_action.triggered.connect(self._on_quit)
-        menu.addAction(quit_action)
-
-        self.tray.setContextMenu(menu)
-        self.tray.activated.connect(self._activated)
-        self.tray.show()
+        self.tray.menu.separator()
+        self.open_action = self.tray.menu.action(tr("Открыть плеер"), _launch_ui)
+        self.tray.menu.separator()
+        self.quit_action = self.tray.menu.action(tr("Выход"), on_quit)
         self.refresh()
 
-    def _activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
-            _launch_ui()
+    @staticmethod
+    def _cover(data_url: str) -> str:
+        """Track cover (data URL), or the player mark when there is none."""
+        if data_url.startswith("data:"):
+            return data_url
+        try:
+            from ..icons import app_icon_path
+
+            return str(app_icon_path())
+        except Exception:
+            return ""
 
     def _toggle(self) -> None:
         try:
@@ -315,8 +148,8 @@ class TrayController(QObject):
             log.exception("Tray toggle failed")
 
     def _retranslate(self) -> None:
-        self.open_action.setText(tr("Открыть плеер"))
-        self.quit_action.setText(tr("Выход"))
+        self.open_action.text = tr("Открыть плеер")
+        self.quit_action.text = tr("Выход")
         self._last_text = ""
 
     def refresh(self) -> None:
@@ -332,23 +165,28 @@ class TrayController(QObject):
             "ended": tr("Завершено"),
             "error": tr("Ошибка"),
         }
+        info = self.controller.tray_card()
         text = f"{title}\n{labels.get(status, status)}"
         if text != self._last_text:
             self._last_text = text
-            self.card.set_info(title or tr("Ничего не играет"), self.controller.tray_card()["artist"])
-            self.tray.setToolTip(f"{APP_NAME}\n{title}\n{labels.get(status, status)}")
-        self.card.set_playing(playing)
-        self.card.set_cover(self.controller.tray_card()["cover"])
-        # Opening the UI is always safe; playback controls are still useful
-        # in the tray even when no track is loaded.
-        self.tray.setVisible(self._shown)
+            self.card.update(title=title or tr("Ничего не играет"), subtitle=info["artist"])
+            self.tray.tooltip = f"{APP_NAME}\n{title}\n{labels.get(status, status)}"
+        if playing != self._playing:
+            self._playing = playing
+            self.card.set_icon(1, "pause" if playing else "play")
+        self.card.update(cover=self._cover(info["cover"]))    # repaints only on change
 
     def set_shown(self, shown: bool) -> None:
-        self._shown = bool(shown)
-        self.tray.setVisible(self._shown)
+        if bool(shown) != self._shown:
+            self._shown = bool(shown)
+            self.tray.visible = self._shown
 
     def hide(self) -> None:
-        self.tray.hide()
+        self.tray.close()
+
+    @property
+    def visible(self) -> bool:
+        return self.tray.shown
 
 
 class BackendApplication:
@@ -424,7 +262,7 @@ class BackendApplication:
         self._apply_app_settings()
         ensure_shortcut_async()
         if self._tray is not None:
-            log.info("Tray icon visible=%s", self._tray.tray.isVisible())
+            log.info("Tray icon visible=%s", self._tray.visible)
 
         self._timer = QTimer()
         self._timer.setInterval(50)

@@ -8,7 +8,7 @@ endif()
 
 add_library(uni_backend_core STATIC ${BACKEND_SRC})
 target_include_directories(uni_backend_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
-target_link_libraries(uni_backend_core PUBLIC uni_common uni_ffmpeg uni_portaudio uni_taglib
+target_link_libraries(uni_backend_core PUBLIC uni_common uni_ffmpeg uni_portaudio uni_taglib uniwindow::tray
                       Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
 if(UNIX AND NOT APPLE)
   target_link_libraries(uni_backend_core PUBLIC Qt6::DBus)
