@@ -59,12 +59,13 @@ QString backendExecutable() {
     return QDir(QCoreApplication::applicationDirPath()).filePath(name);
 }
 
-std::pair<bool, QString> launchBackend() {
+std::pair<bool, QString> launchBackend(const QStringList& args) {
     const QString exe = backendExecutable();
     if (!QFileInfo::exists(exe))
         return {false, i18n::tr(QStringLiteral("Каталог проекта не найден: {path}"), {{"path", exe}})};
     QProcess proc;
     proc.setProgram(exe);
+    proc.setArguments(args);
     proc.setWorkingDirectory(QCoreApplication::applicationDirPath());
 #ifdef _WIN32
     // No console window, detached from this process group.

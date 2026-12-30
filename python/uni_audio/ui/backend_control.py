@@ -100,10 +100,10 @@ def python_executable() -> str:
     return sys.executable
 
 
-def launch_backend(project_root: Path | None = None) -> tuple[bool, str | None]:
+def launch_backend(project_root: Path | None = None, args: list[str] | None = None) -> tuple[bool, str | None]:
     """Start ``python -m uni_audio.backend`` detached."""
     root = Path(project_root or _PROJECT_ROOT)
-    args = ["-m", "uni_audio.backend"]
+    args = ["-m", "uni_audio.backend", *(args or [])]
     if not root.is_dir():
         return False, tr("Каталог проекта не найден: {path}", path=root)
     try:

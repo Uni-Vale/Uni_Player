@@ -987,6 +987,16 @@ Item {
                         y: anchorPt.y - height - 12
                         padding: 6
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                        // появление как у меню обложки; список растёт вверх от подписи
+                        transformOrigin: Popup.Bottom
+                        enter: Transition {
+                            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animations ? 120 : 0 }
+                            NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: Theme.animations ? 140 : 0; easing.type: Easing.OutCubic }
+                        }
+                        exit: Transition {
+                            NumberAnimation { property: "opacity"; to: 0; duration: Theme.animations ? 120 : 0 }
+                            NumberAnimation { property: "scale"; to: 0.96; duration: Theme.animations ? 140 : 0; easing.type: Easing.OutCubic }
+                        }
                         background: Rectangle {
                             radius: 12
                             color: "#F2121824"

@@ -212,17 +212,17 @@ BackendController::BackendController(const QString& settingsPath) : m_settings(s
 
 BackendController::~BackendController() { close(); }
 
-void BackendController::start() {
+void BackendController::start(bool autoplay) {
     m_engine->start();
     if (m_streamEnabled && !m_stream->start()) m_streamEnabled = false;
-    restoreSession();
+    restoreSession(autoplay);
 }
 
-void BackendController::restoreSession() {
+void BackendController::restoreSession(bool autoplay) {
     QStringList sources;
     for (const QString& p : m_sources) if (QFileInfo::exists(p)) sources << p;
     if (sources.isEmpty()) return;
-    m_restore = QJsonObject{{"track", m_lastTrack}, {"position", m_lastPosition}};
+    m_restore = QJsonObject{{"track", m_lastTrack}, {"position", m_lastPosition}, {"autoplay", autoplay}};
     beginOpenPaths(sources, false);
 }
 
@@ -592,7 +592,7 @@ void BackendController::finishPendingScan() {
             if (pathKey(m_queue[i].path) == wanted) { found = i; break; }
         const int target = found >= 0 ? found : 0;
         const double position = found >= 0 ? restore->value("position").toDouble() : 0.0;
-        try { playIndex(target, 1, false, false, position); }
+        try { playIndex(target, 1, false, restore->value("autoplay").toBool(), position); }
         catch (const std::exception& e) { qWarning() << "Restore failed:" << e.what(); }
     } else {
         try { playIndex(0, 1); }

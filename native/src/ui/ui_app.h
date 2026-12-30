@@ -14,6 +14,7 @@ struct UiArgs {
     bool verbose = false;
     bool noAutostart = false;
     bool openPlaylist = false;   // --open-playlist: start with the playlist drawer open
+    bool play = false;           // --play: play in the background, without a window
     double smokeTest = 0.0;   // --smoke-test SECONDS (diagnostics)
     QStringList paths;
 };

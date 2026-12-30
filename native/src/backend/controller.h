@@ -58,7 +58,7 @@ public:
     explicit BackendController(const QString& settingsPath = {});
     ~BackendController();
 
-    void start();
+    void start(bool autoplay = false);     // autoplay: the restored session starts playing
     void close();
 
     // thread-safe
@@ -136,7 +136,7 @@ private:
     void rememberPosition();
     void applyEngineApp();
     void save();
-    void restoreSession();
+    void restoreSession(bool autoplay);
     QJsonObject trackDict(const QJsonObject& transport) const;
     void spawn(std::function<void()> fn);
     void reapWorkers(bool join);
@@ -160,7 +160,7 @@ private:
     QStringList m_sources;
     QString m_lastTrack;
     double m_lastPosition = 0.0;
-    std::optional<QJsonObject> m_restore;       // {track, position}
+    std::optional<QJsonObject> m_restore;       // {track, position, autoplay}
     double m_lastPositionSave = 0.0;
 
     QJsonObject m_app;

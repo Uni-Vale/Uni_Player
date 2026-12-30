@@ -162,18 +162,18 @@ class BackendController:
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
-    def start(self) -> None:
+    def start(self, *, autoplay: bool = False) -> None:
         self._engine.start()
         if self._stream_enabled and not self._stream.start():
             self._stream_enabled = False
-        self._restore_session()
+        self._restore_session(autoplay)
 
-    def _restore_session(self) -> None:
-        """Re-open the previous queue, paused, on the last track and position."""
+    def _restore_session(self, autoplay: bool = False) -> None:
+        """Re-open the previous queue on the last track and position (paused unless ``autoplay``)."""
         sources = [p for p in self._sources if os.path.exists(p)]
         if not sources:
             return
-        self._restore = {"track": self._last_track, "position": self._last_position}
+        self._restore = {"track": self._last_track, "position": self._last_position, "autoplay": autoplay}
         self._begin_open_paths(sources, remember=False)
 
     def close(self) -> None:
@@ -576,7 +576,7 @@ class BackendController:
             found = next((i for i, it in enumerate(self._queue) if wanted and path_key(it.path) == wanted), None)
             target = found if found is not None else 0
             position = float(restore["position"]) if found is not None else 0.0
-            self.play_index(target, direction=1, autoplay=False, start=position)
+            self.play_index(target, direction=1, autoplay=bool(restore.get("autoplay")), start=position)
         else:
             self.play_index(0, direction=1)  # first file that actually exists
         log.info("Queue populated with %d track(s)", len(self._queue))

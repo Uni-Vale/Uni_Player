@@ -217,6 +217,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--screenshot", default="", help="save a UI screenshot (diagnostics)")
     parser.add_argument(
+        "--play",
+        action="store_true",
+        help="play the given paths (or resume the last session) in the background, without a window",
+    )
+    parser.add_argument(
         "--open-playlist",
         action="store_true",
         help=argparse.SUPPRESS,
@@ -242,6 +247,13 @@ def main(argv: list[str] | None = None) -> int:
         sys.version.split()[0],
         os.getpid(),
     )
+    if args.play:  # no window: the backend does the playing
+        from .backend_control import launch_backend
+
+        started, error = launch_backend(args=["--play", "--", *_resolve_paths(args.paths)])
+        if not started:
+            logging.getLogger(__name__).error("%s", error)
+        return 0 if started else 1
     try:
         return UiApplication(args, list(sys.argv[1:] if argv is None else argv)).run()
     except Exception:

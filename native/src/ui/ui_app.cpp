@@ -62,6 +62,8 @@ bool parseUiArgs(const QStringList& argv, UiArgs& out, QString& error, bool& exi
             out.gfx = value;
         } else if (name == QLatin1String("--verbose")) {
             out.verbose = true;
+        } else if (name == QLatin1String("--play")) {
+            out.play = true;
         } else if (name == QLatin1String("--open-playlist")) {
             out.openPlaylist = true;
         } else if (name == QLatin1String("--no-autostart")) {
@@ -78,7 +80,7 @@ bool parseUiArgs(const QStringList& argv, UiArgs& out, QString& error, bool& exi
         } else if (name == QLatin1String("--help")) {
             error = QStringLiteral(
                 "usage: uni_audio_ui [--gfx {auto,vulkan,d3d11,d3d12,opengl,software}] [--verbose]\n"
-                "                    [--no-autostart] [--open-playlist] [--smoke-test SECONDS] [paths ...]");
+                "                    [--no-autostart] [--open-playlist] [--smoke-test SECONDS] [--play] [paths ...]");
             exitNow = true;
             return true;
         } else {

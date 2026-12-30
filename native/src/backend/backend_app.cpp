@@ -3,11 +3,13 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QIcon>
 #include <QLockFile>
 #include <QProcess>
 #include <QSystemTrayIcon>
+#include <QThread>
 #include <QTimer>
 #include <algorithm>
 #include <atomic>
@@ -19,6 +21,8 @@
 #include <memory>
 #include <uniwindow/tray.h>
 
+#include "api_client.h"
+#include "common/argv.h"
 #include "common/constants.h"
 #include "common/i18n.h"
 #include "common/icons.h"
@@ -153,6 +157,27 @@ private:
     bool m_coverSet = false, m_shown = true, m_wasPlaying = false;
 };
 
+// Asks the already running backend to play `paths` (or to resume).
+int forwardPlay(const QStringList& paths) {
+    QElapsedTimer waited;
+    waited.start();
+    for (;;) {   // the other backend may still be starting up
+        try {
+            UniAudioClient player;
+            player.connect();
+            if (paths.isEmpty()) player.play();
+            else player.openPaths(paths);
+            return 0;
+        } catch (const ApiError& e) {
+            if (waited.elapsed() > 15000) {
+                qCritical().noquote() << "Could not pass playback to the running backend:" << e.what();
+                return 1;
+            }
+            QThread::msleep(300);
+        }
+    }
+}
+
 class BackendApplication : public QObject {
 public:
     explicit BackendApplication(const BackendOptions& o) : m_opt(o), m_mediaKeysAllowed(o.enableMediaKeys) {
@@ -205,13 +230,15 @@ int BackendApplication::run(QCoreApplication* app, bool trayPossible) {
     m_lock = std::make_unique<QLockFile>(lockPath);
     m_lock->setStaleLockTime(30000);   // a crashed backend's lock is recovered by Qt (dead pid / old mtime)
     if (!m_lock->tryLock(0)) {
+        // Already running: a second start with --play / files hands them over.
+        if (m_opt.play) return forwardPlay(m_opt.paths);
         qCritical().noquote() << "Backend lock not acquired:" << describeLockFailure(*m_lock, lockPath);
         return 2;
     }
 
     m_ctl = std::make_unique<BackendController>();
     try {
-        m_ctl->start();
+        m_ctl->start(m_opt.play && m_opt.paths.isEmpty());
     } catch (const std::exception& e) {
         qCritical().noquote() << "Could not start audio engine:" << e.what();
         cleanup();
@@ -234,6 +261,9 @@ int BackendApplication::run(QCoreApplication* app, bool trayPossible) {
     } else if (trayPossible) {
         qWarning() << "System tray is not available; backend will run without one";
     }
+    if (!m_opt.paths.isEmpty())
+        m_ctl->enqueueCommand(QStringLiteral("open_paths"),
+                              {{QStringLiteral("paths"), QJsonArray::fromStringList(m_opt.paths)}});
     applyAppSettings();
     winshell::ensureShortcutAsync();
     if (m_tray) qInfo() << "Tray icon visible=" << m_tray->isVisible();
@@ -381,9 +411,16 @@ void BackendApplication::cleanup() {
 }  // namespace
 
 bool parseBackendArgs(int argc, char** argv, BackendOptions& out, int& exitCode) {
-    for (int i = 1; i < argc; ++i) {
-        const char* a = argv[i];
-        if (!std::strcmp(a, "--no-tray")) out.enableTray = false;
+    bool onlyPaths = false;
+    for (const QString& arg : commandLineArgs(argc, argv)) {
+        const QByteArray utf8 = arg.toUtf8();
+        const char* a = utf8.constData();
+        if (onlyPaths || !arg.startsWith('-')) {
+            if (!arg.trimmed().isEmpty()) out.paths << QDir::toNativeSeparators(QFileInfo(arg).absoluteFilePath());
+            out.play = out.play || !out.paths.isEmpty();
+        } else if (arg == QLatin1String("--")) onlyPaths = true;
+        else if (!std::strcmp(a, "--play")) out.play = true;
+        else if (!std::strcmp(a, "--no-tray")) out.enableTray = false;
         else if (!std::strcmp(a, "--no-media-keys")) out.enableMediaKeys = false;
         else if (!std::strcmp(a, "--verbose")) out.verbose = true;
         else if (!std::strcmp(a, "--version")) {
@@ -391,10 +428,12 @@ bool parseBackendArgs(int argc, char** argv, BackendOptions& out, int& exitCode)
             exitCode = 0;
             return false;
         } else if (!std::strcmp(a, "-h") || !std::strcmp(a, "--help")) {
-            std::printf("usage: uni_audio_backend [--no-tray] [--no-media-keys] [--verbose] [--version]\n"
+            std::printf("usage: uni_audio_backend [--no-tray] [--no-media-keys] [--verbose] [--version] [--play] [paths ...]\n"
                         "  --no-tray        run without a system tray icon\n"
                         "  --no-media-keys  do not register headset media buttons (for diagnostics)\n"
-                        "  --verbose        enable debug logging\n");
+                        "  --verbose        enable debug logging\n"
+                        "  --play           start playing: the given paths or the last session\n"
+                        "  paths            files or folders to play (handed to a running backend)\n");
             exitCode = 0;
             return false;
         } else {

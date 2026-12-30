@@ -15,6 +15,7 @@ import logging
 import os
 import signal
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -196,7 +197,11 @@ class BackendApplication:
         enable_tray: bool = True,
         verbose: bool = False,
         enable_media_keys: bool = True,
+        play: bool = False,
+        paths: list[str] | None = None,
     ) -> None:
+        self.play = play
+        self.paths = list(paths or [])
         self.enable_tray = enable_tray
         self.verbose = verbose
         self._media_keys_enabled = enable_media_keys
@@ -228,12 +233,15 @@ class BackendApplication:
         if not self._lock.tryLock(0):
             from ..log_setup import describe_lock_failure
 
+            # Already running: a second start with --play / files hands them over.
+            if self.play:
+                return _forward_play(self.paths)
             log.error("Backend lock not acquired: %s", describe_lock_failure(self._lock, backend_lock_path()))
             return 2
 
         self._controller = BackendController()
         try:
-            self._controller.start()
+            self._controller.start(autoplay=self.play and not self.paths)
         except Exception:
             log.exception("Could not start audio engine")
             self._cleanup()
@@ -247,6 +255,9 @@ class BackendApplication:
             log.error("Backend cannot start: %s", self._ipc.startup_error)
             self._cleanup()
             return 1
+
+        if self.paths:
+            self._controller.enqueue_command("open_paths", {"paths": self.paths})
 
         # Media buttons belong to the backend: headset Play/Pause/Next/Stop
         # must keep working when the UI is closed.
@@ -407,6 +418,26 @@ class BackendApplication:
         log.info("Backend stopped")
 
 
+def _forward_play(paths: list[str], timeout: float = 15.0) -> int:
+    """Ask the already running backend to play ``paths`` (or to resume)."""
+    from ..api import ApiError, UniAudioClient
+
+    deadline = time.monotonic() + timeout
+    while True:  # the other backend may still be starting up
+        try:
+            with UniAudioClient() as player:
+                if paths:
+                    player.open_paths(paths)
+                else:
+                    player.play()
+            return 0
+        except ApiError as exc:
+            if time.monotonic() > deadline:
+                log.error("Could not pass playback to the running backend: %s", exc)
+                return 1
+            time.sleep(0.3)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="uni_audio.backend", description="UNI Audio backend")
     parser.add_argument("--no-tray", action="store_true", help="run without a system tray icon")
@@ -415,6 +446,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="do not register headset media buttons (for diagnostics)",
     )
+    parser.add_argument(
+        "paths",
+        nargs="*",
+        help="audio files or folders to play (handed to the backend if one is already running)",
+    )
+    parser.add_argument("--play", action="store_true", help="start playing: the given paths or the last session")
     parser.add_argument("--verbose", action="store_true", help="enable debug logging")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -436,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
         enable_tray=not args.no_tray,
         verbose=args.verbose,
         enable_media_keys=not args.no_media_keys,
+        play=args.play or bool(args.paths),
+        paths=[str(Path(p).expanduser().resolve()) for p in args.paths if p.strip()],
     )
     return application.run()
 
