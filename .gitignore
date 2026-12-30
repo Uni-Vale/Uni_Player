@@ -4,3 +4,7 @@ logs/
 __pycache__/
 venv/
 .venv/
+native/.deps/
+native/__pycache__/
+native/build/
+native/dist/
