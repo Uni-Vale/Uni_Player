@@ -9,6 +9,9 @@
 #include <QImage>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <cmath>
 #include <taglib/apefile.h>
 #include <taglib/apetag.h>
@@ -198,6 +201,33 @@ bool setId3Cover(TagLib::ID3v2::Tag* tag, const std::optional<Picture>& pic) {
 // overrides
 // ---------------------------------------------------------------------------------------------------------------
 
+std::vector<HistoryEntry> history() {
+    std::vector<HistoryEntry> out;
+    const QJsonArray items = QJsonDocument::fromJson(readFile(QDir(storeDir()).filePath(QStringLiteral("history.json")))).array();
+    for (const QJsonValue& v : items) {
+        const QJsonObject o = v.toObject();
+        HistoryEntry e{o.value("path").toString(), {}};
+        for (const QJsonValue& c : o.value("crop").toArray()) e.crop.push_back(c.toDouble());
+        if (!e.path.isEmpty()) out.push_back(std::move(e));
+    }
+    return out;
+}
+
+void remember(const QString& imagePath, const std::vector<double>& crop) {
+    const QString path = QDir::toNativeSeparators(QFileInfo(imagePath).absoluteFilePath());
+    std::vector<HistoryEntry> items{{path, crop}};
+    for (HistoryEntry& e : history())
+        if (!(e.path == path && e.crop == crop) && items.size() < 60) items.push_back(std::move(e));
+    QJsonArray arr;
+    for (const HistoryEntry& e : items) {
+        QJsonArray c;
+        for (double v : e.crop) c.append(v);
+        arr.append(QJsonObject{{"path", e.path}, {"crop", e.crop.empty() ? QJsonValue() : QJsonValue(c)}});
+    }
+    if (!writeFile(QDir(storeDir()).filePath(QStringLiteral("history.json")), QJsonDocument(arr).toJson()))
+        qWarning() << "Cover history could not be saved";
+}
+
 std::optional<Override> getOverride(const QString& trackPath) {
     try {
         for (const QString& f : customFiles(trackPath))
@@ -254,7 +284,10 @@ void setCustom(const QString& trackPath, const QString& imagePath, const std::ve
     }
     clearCustom(trackPath);
     QFile::remove(markerPath(trackPath));
-    writeFile(QDir(storeDir()).filePath(keyOf(trackPath) + ext), data);
+    const QString target = QDir(storeDir()).filePath(keyOf(trackPath) + ext);
+    // an old picture left behind, or a failed write, must not be reported as success
+    if (!writeFile(target, data) || customFiles(trackPath) != QStringList{target})
+        fail(tr("Не удалось сохранить обложку в папке плеера: {path}", {{"path", target}}));
 }
 
 void remove(const QString& trackPath) {
@@ -448,7 +481,15 @@ CoverResult applySet(const QString& trackPath, const QString& imagePath, const s
     } catch (const CoverWriteError& e) {
         if (created) dropBackup(trackPath);
         setCustom(trackPath, imagePath, crop);
+        remember(imagePath, crop);
         return CoverResult{QStringLiteral("player"), QString::fromUtf8(e.what())};
+    }
+    remember(imagePath, crop);
+    std::optional<QByteArray> back;
+    try { back = media::readAttachedPicture(trackPath); } catch (...) {}
+    if (!back || back->isEmpty()) {   // written, but the player cannot read it back
+        setCustom(trackPath, imagePath, crop);
+        return CoverResult{QStringLiteral("player"), tr("обложка из этого файла не читается")};
     }
     reset(trackPath);   // the file's own cover is used from now on
     return CoverResult{QStringLiteral("file"), QString()};

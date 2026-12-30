@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "backend/media/covers.h"
 #include "backend/media/tags.h"
 #include "backend_control.h"
 #include "common/constants.h"
@@ -749,6 +750,19 @@ void UiBridge::setCoverCropped(const QVariant& url, const QVariant& crop) {
     }
     if (ok && values.size() == 4) payload["crop"] = values;
     send("set_cover", payload);
+}
+
+QVariant UiBridge::coverHistory() {
+    QVariantList out;
+    for (const covers::HistoryEntry& e : covers::history()) {
+        const QFileInfo info(e.path);
+        if (!info.isFile()) continue;
+        QVariantList crop;
+        for (double v : e.crop) crop << v;
+        out << QVariantMap{{"path", e.path}, {"url", QUrl::fromLocalFile(e.path).toString()},
+                           {"name", info.fileName()}, {"crop", crop}};
+    }
+    return out;
 }
 
 QVariant UiBridge::trackProps() {

@@ -109,6 +109,7 @@ public:
     Q_INVOKABLE void exportCover(const QVariant& url);
     Q_INVOKABLE void setCover(const QVariant& url);
     Q_INVOKABLE void setCoverCropped(const QVariant& url, const QVariant& crop);
+    Q_INVOKABLE QVariant coverHistory();   // applied pictures whose source still exists
     Q_INVOKABLE QVariant trackProps();
     Q_INVOKABLE void editTrack(const QString& filename, const QString& title, const QString& artist,
                                const QString& album);

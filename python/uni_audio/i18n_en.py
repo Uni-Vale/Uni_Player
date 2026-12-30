@@ -359,4 +359,10 @@ EN: dict[str, str] = {
     "Выключите, чтобы зафиксировать текущую ширину": "Turn off to lock the current width",
     "Выключите, чтобы окно нельзя было случайно сдвинуть": "Turn off so the window cannot be moved by accident",
     "Окно сворачивается в линию при закрытии": "The window folds into a line when closed",
+    "Из ранее применённых…": "Previously used…",
+    "Ранее применённые обложки": "Previously used covers",
+    "Исходная": "Original",
+    "Пока пусто: здесь появятся картинки, которые вы применяли": "Nothing yet: pictures you apply will show up here",
+    "обложка из этого файла не читается": "the cover cannot be read back from this file",
+    "Не удалось сохранить обложку в папке плеера: {path}": "Could not save the cover in the player folder: {path}",
 }

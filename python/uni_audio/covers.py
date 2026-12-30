@@ -18,6 +18,7 @@ from .i18n import tr
 import base64
 import hashlib
 import io
+import json
 import logging
 import os
 import struct
@@ -32,6 +33,9 @@ from .paths import config_dir
 log = logging.getLogger(__name__)
 
 MAX_COVER_BYTES = 25 * 1024 * 1024
+MAX_HISTORY = 60
+# bare streams have no place for a picture: never write tags into them
+_RAW_STREAMS = (".aac", ".adts", ".ac3", ".eac3")
 _FOLDER_COVERS = ("cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.png", "front.jpg")
 _EXT_BY_FORMAT = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "BMP": ".bmp", "GIF": ".gif"}
 
@@ -53,6 +57,28 @@ def _custom_files(track_path: str) -> list[Path]:
 
 def _marker(track_path: str) -> Path:
     return _store() / (_key(track_path) + ".none")
+
+
+def history_file() -> Path:
+    return _store() / "history.json"
+
+
+def history() -> list[dict]:
+    """Pictures applied on this PC, newest first: ``{"path": str, "crop": [x, y, w, h] | None}``."""
+    try:
+        items = json.loads(history_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)] if isinstance(items, list) else []
+
+
+def remember(image_path: str, crop: "list[float] | None" = None) -> None:
+    entry = {"path": os.path.abspath(image_path), "crop": [float(v) for v in crop] if crop else None}
+    items = [entry] + [i for i in history() if i != entry]
+    try:
+        history_file().write_text(json.dumps(items[:MAX_HISTORY], ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        log.warning("Cover history could not be saved", exc_info=True)
 
 
 def get_override(track_path: str) -> tuple[str, Path | None] | None:
@@ -293,6 +319,8 @@ def write_embedded(path: str | os.PathLike[str], data: bytes | None) -> bool:
 
     name = os.fspath(path)
     picture = _picture_bytes(data) if data else None
+    if Path(name).suffix.lower() in _RAW_STREAMS:
+        raise CoverWriteError(tr("формат {fmt} не поддерживает встроенные обложки", fmt=Path(name).suffix))
     try:
         audio = mutagen.File(name)
     except Exception as exc:
@@ -480,7 +508,16 @@ def apply_set(track_path: str, image_path: str, crop: "list[float] | None" = Non
         if created:
             _drop_backup(track_path)
         set_custom(track_path, image_path, crop)
+        remember(image_path, crop)
         return CoverResult("player", str(exc))
+    remember(image_path, crop)
+    try:
+        readable = _embedded_bytes(track_path) is not None
+    except Exception:
+        readable = False
+    if not readable:  # written, but the player cannot read it back
+        set_custom(track_path, image_path, crop)
+        return CoverResult("player", tr("обложка из этого файла не читается"))
     reset(track_path)  # the file's own cover is used from now on
     return CoverResult("file")
 

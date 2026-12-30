@@ -13,6 +13,11 @@ namespace uni::covers {
 struct CoverWriteError : std::runtime_error { using std::runtime_error::runtime_error; };
 struct CoverResult { QString mode; QString reason; };      // mode: "file" | "player"
 
+// Pictures applied on this PC (newest first); used by the UI's history list.
+struct HistoryEntry { QString path; std::vector<double> crop; };
+std::vector<HistoryEntry> history();
+void remember(const QString& imagePath, const std::vector<double>& crop = {});
+
 // player-side overrides: returns {origin, file} where origin = "custom" | "removed"; nullopt = none
 struct Override { QString origin; QString file; };
 std::optional<Override> getOverride(const QString& trackPath);

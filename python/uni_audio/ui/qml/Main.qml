@@ -17,7 +17,7 @@ Item {
     property bool playlistOpen: false
     readonly property bool settingsOpen: uni.settingsOpen
     readonly property bool overlayOpen: settingsOpen || playlistOpen
-    readonly property bool dialogOpen: cropDialog.visible || propsDialog.visible || aboutDialog.visible
+    readonly property bool dialogOpen: cropDialog.visible || propsDialog.visible || aboutDialog.visible || coverHistory.visible
     readonly property bool anyModal: overlayOpen || dialogOpen
     onAnyModalChanged: Theme.hintEpoch++
     onOverlayOpenChanged: if (overlayOpen) coverMenu.close()
@@ -613,6 +613,7 @@ Item {
 
                     ParamSlider {
                         Layout.fillWidth: true
+                        wheelStep: 0.05
                         label: Tr.s("СКОРОСТЬ")
                         toolTip: Tr.s("Скорость воспроизведения")
                         from: 0.5
@@ -635,6 +636,7 @@ Item {
 
                     ParamSlider {
                         Layout.fillWidth: true
+                        wheelStep: 0.02
                         label: Tr.s("ГРОМКОСТЬ")
                         toolTip: Tr.s("Громкость плеера")
                         from: 0
@@ -718,6 +720,7 @@ Item {
                                 Layout.fillWidth: true
                                 compact: true
                                 decimals: 2
+                                wheelStep: 0.02
                                 label: Tr.s("Помещение")
                                 toolTip: Tr.s("Размер виртуального помещения")
                                 backendValue: appWindow.player.reverb.room_size
@@ -732,6 +735,7 @@ Item {
                                 Layout.fillWidth: true
                                 compact: true
                                 decimals: 2
+                                wheelStep: 0.02
                                 label: Tr.s("Демпфирование")
                                 toolTip: Tr.s("Затухание высоких частот")
                                 backendValue: appWindow.player.reverb.damping
@@ -747,6 +751,7 @@ Item {
                                 Layout.fillWidth: true
                                 compact: true
                                 decimals: 2
+                                wheelStep: 0.02
                                 label: Tr.s("Глубина")
                                 toolTip: Tr.s("Доля обработанного сигнала")
                                 backendValue: appWindow.player.reverb.wet_level
@@ -819,6 +824,7 @@ Item {
                             ParamSlider {
                                 Layout.fillWidth: true
                                 compact: true
+                                wheelStep: 0.05
                                 label: Tr.s("Задержка")
                                 toolTip: Tr.s("Время задержки эха")
                                 from: 0.01
@@ -838,6 +844,7 @@ Item {
                                 Layout.fillWidth: true
                                 compact: true
                                 decimals: 2
+                                wheelStep: 0.02
                                 label: Tr.s("Обратная связь")
                                 toolTip: Tr.s("Количество повторов эха")
                                 backendValue: appWindow.player.echo.feedback
@@ -853,6 +860,7 @@ Item {
                                 Layout.fillWidth: true
                                 compact: true
                                 decimals: 2
+                                wheelStep: 0.02
                                 label: Tr.s("Смешивание")
                                 toolTip: Tr.s("Баланс сухого и обработанного звука")
                                 backendValue: appWindow.player.echo.mix
@@ -1392,7 +1400,7 @@ Item {
                         { label: Tr.s("Сохранить обложку…"), icon: "download", need: "cover", act: "export" },
                         { label: Tr.s("Выбрать свою обложку…"), icon: "plus", need: "track", act: "pick" },
                         { label: Tr.s("Удалить обложку"), icon: "close", need: "cover", act: "remove" },
-                        { label: Tr.s("Вернуть исходную"), icon: "repeat", need: "custom", act: "reset" },
+                        { label: Tr.s("Из ранее применённых…"), icon: "repeat", need: "track", act: "history" },
                         { label: Tr.s("Свойства трека…"), icon: "queue", need: "track", act: "props" }
                     ]
                     delegate: Rectangle {
@@ -1400,7 +1408,6 @@ Item {
                         readonly property bool allowed:
                             !appWindow.hasTrack ? false
                             : modelData.need === "cover" ? coverMenu.hasCover
-                            : modelData.need === "custom" ? (coverMenu.origin === "custom" || coverMenu.origin === "removed" || coverMenu.restorable)
                             : true
                         width: menuColumn.width
                         height: 34
@@ -1444,8 +1451,9 @@ Item {
                                     dialogs.browseCoverPick();
                                 } else if (modelData.act === "remove") {
                                     bridge.removeCover();
-                                } else if (modelData.act === "reset") {
-                                    bridge.resetCover();
+                                } else if (modelData.act === "history") {
+                                    coverHistory.show(bridge.coverHistory(), coverMenu.origin === "custom"
+                                                      || coverMenu.origin === "removed" || coverMenu.restorable);
                                 } else if (modelData.act === "props") {
                                     propsDialog.show(bridge.trackProps());
                                 }
@@ -1500,6 +1508,15 @@ Item {
             anchors.fill: parent
             onVisibleChanged: Theme.hintEpoch++
             onAccepted: function (path, crop) { bridge.setCoverCropped(path, crop); }
+        }
+
+        CoverHistoryDialog {
+            id: coverHistory
+            objectName: "coverHistoryDlg"
+            anchors.fill: parent
+            onVisibleChanged: Theme.hintEpoch++
+            onPicked: function (path, crop) { bridge.setCoverCropped(path, crop); }
+            onResetRequested: bridge.resetCover()
         }
 
         PropsDialog {

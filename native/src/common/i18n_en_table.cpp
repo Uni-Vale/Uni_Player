@@ -686,6 +686,18 @@ const EnEntry kEnTable[] = {
      R"UNI(Turn off so the window cannot be moved by accident)UNI"},
     {R"UNI(Окно сворачивается в линию при закрытии)UNI",
      R"UNI(The window folds into a line when closed)UNI"},
+    {R"UNI(Из ранее применённых…)UNI",
+     R"UNI(Previously used…)UNI"},
+    {R"UNI(Ранее применённые обложки)UNI",
+     R"UNI(Previously used covers)UNI"},
+    {R"UNI(Исходная)UNI",
+     R"UNI(Original)UNI"},
+    {R"UNI(Пока пусто: здесь появятся картинки, которые вы применяли)UNI",
+     R"UNI(Nothing yet: pictures you apply will show up here)UNI"},
+    {R"UNI(обложка из этого файла не читается)UNI",
+     R"UNI(the cover cannot be read back from this file)UNI"},
+    {R"UNI(Не удалось сохранить обложку в папке плеера: {path})UNI",
+     R"UNI(Could not save the cover in the player folder: {path})UNI"},
 };
 
 const std::size_t kEnTableSize = sizeof(kEnTable) / sizeof(kEnTable[0]);

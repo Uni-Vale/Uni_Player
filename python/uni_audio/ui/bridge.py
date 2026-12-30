@@ -865,6 +865,18 @@ class UiBridge(QObject):
         self.ipc.send_command("set_cover", payload)
 
     @Slot(result="QVariant")
+    def coverHistory(self) -> Any:
+        """Previously applied pictures whose source file still exists."""
+        from .. import covers
+
+        return [
+            {"path": e["path"], "url": QUrl.fromLocalFile(e["path"]).toString(),
+             "name": os.path.basename(e["path"]), "crop": e.get("crop") or []}
+            for e in covers.history()
+            if os.path.isfile(e["path"])
+        ]
+
+    @Slot(result="QVariant")
     def trackProps(self) -> Any:
         """Fields shown in the track properties dialog (read straight from the file)."""
         track = self._player.get("track") or {}

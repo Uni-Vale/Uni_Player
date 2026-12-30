@@ -1,5 +1,6 @@
 <RCC><qresource prefix="/qml">
     <file alias="AboutDialog.qml">../../qml/AboutDialog.qml</file>
+    <file alias="CoverHistoryDialog.qml">../../qml/CoverHistoryDialog.qml</file>
     <file alias="CropDialog.qml">../../qml/CropDialog.qml</file>
     <file alias="Main.qml">../../qml/Main.qml</file>
     <file alias="MarqueeText.qml">../../qml/MarqueeText.qml</file>
